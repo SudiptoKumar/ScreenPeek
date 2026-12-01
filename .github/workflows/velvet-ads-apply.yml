@@ -17,18 +17,7 @@ jobs:
           KV_ID=$(npx --yes wrangler@4 kv namespace list | python3 -c "import sys,json; print(next(n['id'] for n in json.load(sys.stdin) if n['title']=='VELVET_CONFIG'))")
           printf 'name = "velvet-ads"\ncompatibility_date = "2025-09-01"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "velvet-db"\ndatabase_id = "%s"\n' "$D1_ID" > wrangler.toml
           cat > /tmp/ads.sql <<'SQL'
-          UPDATE ad_slots SET code='<script>
-(function(royu){
-var d = document,
-    s = d.createElement(''script''),
-    l = d.currentScript || d.scripts[d.scripts.length - 1];
-s.settings = royu || {};
-s.src = "\/\/sickice.com\/b\/X.V\/sUdHGZlu0sYpWXcu\/ke\/ma9QuLZCU\/lKkoPhTbc\/2nNgz\/kpxzN\/DvEAtZN\/zqYs3NOkTRE_0zN\/QD";
-s.async = true;
-s.referrerPolicy = ''no-referrer-when-downgrade'';
-l.parentNode.insertBefore(s, l);
-})({})
-</script>', enabled=1, updated_at=datetime('now') WHERE format='display';
+          UPDATE ad_slots SET code='<script> (function(royu){ var d = document,     s = d.createElement(''script''),     l = d.currentScript || d.scripts[d.scripts.length - 1]; s.settings = royu || {}; s.src = "\/\/sickice.com\/b\/X.V\/sUdHGZlu0sYpWXcu\/ke\/ma9QuLZCU\/lKkoPhTbc\/2nNgz\/kpxzN\/DvEAtZN\/zqYs3NOkTRE_0zN\/QD"; s.async = true; s.referrerPolicy = ''no-referrer-when-downgrade''; l.parentNode.insertBefore(s, l); })({}) </script>', enabled=1, updated_at=datetime('now') WHERE format='display';
           UPDATE ad_slots SET code='<script>(function(s){s.dataset.zone=''12391946'',s.src=''https://nap5k.com/tag.min.js''})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement(''script'')))</script>', enabled=1, updated_at=datetime('now') WHERE slot_key='P02-PUSH';
           SQL
           npx --yes wrangler@4 d1 execute DB --remote --file=/tmp/ads.sql
