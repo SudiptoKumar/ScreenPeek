@@ -7,7 +7,7 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - name: Apply VELVET ad codes (HilltopAds display; Monetag IPP cleared)
+      - name: Apply VELVET ad codes (HilltopAds display + Adsterra sticky/native/social + smartlink)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -19,8 +19,13 @@ jobs:
           cat > /tmp/ads.sql <<'SQL'
           UPDATE ad_slots SET code='<script> (function(royu){ var d = document,     s = d.createElement(''script''),     l = d.currentScript || d.scripts[d.scripts.length - 1]; s.settings = royu || {}; s.src = "\/\/sickice.com\/b\/X.V\/sUdHGZlu0sYpWXcu\/ke\/ma9QuLZCU\/lKkoPhTbc\/2nNgz\/kpxzN\/DvEAtZN\/zqYs3NOkTRE_0zN\/QD"; s.async = true; s.referrerPolicy = ''no-referrer-when-downgrade''; l.parentNode.insertBefore(s, l); })({}) </script>', enabled=1 WHERE format='display';
           UPDATE ad_slots SET code='', enabled=1 WHERE slot_key='P02-PUSH';
+          UPDATE ad_slots SET code='<script> atOptions = { ''key'' : ''70f3af849f12aa742c52012e51b262b7'', ''format'' : ''iframe'', ''height'' : 50, ''width'' : 320, ''params'' : {} }; </script> <script data-cfasync="false" src="https://biomanos.org/22/70f3af849f12aa742c52012e51b262b7"></script>', enabled=1 WHERE format='sticky';
+          UPDATE ad_slots SET code='<script async fetchpriority="high" data-cfasync="false" src="https://biomanos.org/21/0899ab46e553d714b219b1784c4ecf0d"></script> <div id="container-0899ab46e553d714b219b1784c4ecf0d"></div>', enabled=1 WHERE format='native';
+          UPDATE ad_slots SET code='<script data-cfasync="false" src="https://biomanos.org/14/e264ac2a714ad3069dbb7152794bb546"></script>', enabled=1 WHERE format='social_bar';
+          UPDATE managed_links SET destination_url='https://auctionr.org/4/e8fbe6135daa29a593d1c156720d21c7', allowed_hostname='auctionr.org', updated_at=datetime('now') WHERE link_type='story_smartlink';
           SQL
           npx --yes wrangler@4 d1 execute DB --remote --file=/tmp/ads.sql
           npx --yes wrangler@4 kv key put --namespace-id="$KV_ID" v "$(date +%s)"
           npx --yes wrangler@4 d1 execute DB --remote --command "SELECT format, COUNT(*) AS n, SUM(CASE WHEN length(code)>0 THEN 1 ELSE 0 END) AS filled FROM ad_slots GROUP BY format"
           npx --yes wrangler@4 d1 execute DB --remote --command "SELECT slot_key, length(code) AS code_len FROM ad_slots WHERE slot_key IN ('P01-POP','INT-SESSION','P02-PUSH')"
+          npx --yes wrangler@4 d1 execute DB --remote --command "SELECT slug, destination_url, allowed_hostname, status FROM managed_links WHERE link_type='story_smartlink'"
