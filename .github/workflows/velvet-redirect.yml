@@ -1,0 +1,24 @@
+name: velvet-redirect
+# One-off job that turns the old velvet worker into a permanent redirect to the AFTERWORD address.
+# Reversible - redeploying the app code under the name velvet restores the old site.
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Write redirect worker files
+        run: |
+          mkdir -p redirector
+          printf '%s\n' 'export default {' '  async fetch(request) {' '    const url = new URL(request.url);' "    url.hostname = 'afterword.screenpeek.workers.dev';" '    return Response.redirect(url.toString(), 308);' '  }' '};' > redirector/redirect.js
+          printf '%s\n' 'name = "velvet"' 'main = "redirect.js"' 'compatibility_date = "2026-11-01"' 'workers_dev = true' > redirector/wrangler.toml
+          cat redirector/redirect.js
+          cat redirector/wrangler.toml
+      - name: Deploy redirect worker
+        run: npx --yes wrangler@4 deploy --config redirector/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
