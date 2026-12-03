@@ -1,5 +1,5 @@
 name: velvet-deploy
-# One-off bootstrap: deploys the AFTERWORD project (SudiptoKumar/AFTERWORD) using this
+# One-off bootstrap: deploys the AFTERWORD project (parkerlovealex/AFTERWORD) using this
 # repo's Cloudflare secrets, so VELVET needs no setup step of its own yet.
 # VELVET's own repo carries the same deploy for later, once its secrets are added.
 on:
@@ -10,12 +10,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: SudiptoKumar/AFTERWORD
+          repository: parkerlovealex/AFTERWORD
           path: velvet
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Deploy AFTERWORD
+      - name: Deploy VELVET
         run: bash velvet/scripts/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
