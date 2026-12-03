@@ -7,7 +7,7 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - name: Apply VELVET ad codes (Adsterra display/sticky/native/social + smartlink)
+      - name: Apply AFTERWORD ad codes (Adsterra site 6248745: display/sticky/native/social + smartlink)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -17,12 +17,12 @@ jobs:
           KV_ID=$(npx --yes wrangler@4 kv namespace list | python3 -c "import sys,json; print(next(n['id'] for n in json.load(sys.stdin) if n['title']=='VELVET_CONFIG'))")
           printf 'name = "velvet-ads"\ncompatibility_date = "2025-09-01"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "velvet-db"\ndatabase_id = "%s"\n' "$D1_ID" > wrangler.toml
           cat > /tmp/ads.sql <<'SQL'
-          UPDATE ad_slots SET code='<script> atOptions = { ''key'' : ''c5f69a568e79ae079b395d3a69c83fb0'', ''format'' : ''iframe'', ''height'' : 250, ''width'' : 300, ''params'' : {} }; </script> <script data-cfasync="false" src="https://biomanos.org/22/c5f69a568e79ae079b395d3a69c83fb0"></script>', enabled=1 WHERE format='display';
+          UPDATE ad_slots SET code='<script> atOptions = { ''key'' : ''29bf72018c04427a3b444f22434880f4'', ''format'' : ''iframe'', ''height'' : 250, ''width'' : 300, ''params'' : {} }; </script> <script data-cfasync="false" src="https://biomanos.org/22/29bf72018c04427a3b444f22434880f4"></script>', enabled=1 WHERE format='display';
           UPDATE ad_slots SET code='', enabled=1 WHERE slot_key='P02-PUSH';
-          UPDATE ad_slots SET code='<script> atOptions = { ''key'' : ''70f3af849f12aa742c52012e51b262b7'', ''format'' : ''iframe'', ''height'' : 50, ''width'' : 320, ''params'' : {} }; </script> <script data-cfasync="false" src="https://biomanos.org/22/70f3af849f12aa742c52012e51b262b7"></script>', enabled=1 WHERE format='sticky';
-          UPDATE ad_slots SET code='<script async fetchpriority="high" data-cfasync="false" src="https://biomanos.org/21/0899ab46e553d714b219b1784c4ecf0d"></script> <div id="container-0899ab46e553d714b219b1784c4ecf0d"></div>', enabled=1 WHERE format='native';
-          UPDATE ad_slots SET code='<script data-cfasync="false" src="https://biomanos.org/14/e264ac2a714ad3069dbb7152794bb546"></script>', enabled=1 WHERE format='social_bar';
-          UPDATE managed_links SET destination_url='https://auctionr.org/4/e8fbe6135daa29a593d1c156720d21c7', allowed_hostname='auctionr.org', updated_at=datetime('now') WHERE link_type='story_smartlink';
+          UPDATE ad_slots SET code='<script> atOptions = { ''key'' : ''20e02825cb5a473fe6d7b6834946c78e'', ''format'' : ''iframe'', ''height'' : 50, ''width'' : 320, ''params'' : {} }; </script> <script data-cfasync="false" src="https://biomanos.org/22/20e02825cb5a473fe6d7b6834946c78e"></script>', enabled=1 WHERE format='sticky';
+          UPDATE ad_slots SET code='<script async fetchpriority="high" data-cfasync="false" src="https://biomanos.org/21/03b9e97cfc85dbe69c6b24272e9e97cf"></script> <div id="container-03b9e97cfc85dbe69c6b24272e9e97cf"></div>', enabled=1 WHERE format='native';
+          UPDATE ad_slots SET code='<script data-cfasync="false" src="https://biomanos.org/14/867cd75f7ce7dd6889f222b5235c5d12"></script>', enabled=1 WHERE format='social_bar';
+          UPDATE managed_links SET destination_url='https://apiguinee.org/4/2ca7f9dde573343fcae7a043969b3441', allowed_hostname='apiguinee.org', updated_at=datetime('now') WHERE link_type='story_smartlink';
           SQL
           npx --yes wrangler@4 d1 execute DB --remote --file=/tmp/ads.sql
           npx --yes wrangler@4 kv key put --namespace-id="$KV_ID" v "$(date +%s)"
