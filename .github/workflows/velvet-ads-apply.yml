@@ -7,7 +7,7 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - name: Apply AFTERWORD ad codes (Adsterra site 6248745: display/sticky/native/social + smartlink)
+      - name: Apply AFTERWORD ad codes (Adsterra site 6248745, display/sticky/native/social + smartlink)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
