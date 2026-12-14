@@ -50,14 +50,34 @@ export async function snapshotCatalogue(source: SqlClient, target: Awaited<Retur
   if (!/^\d+$/.test(String(setting)) || !Number.isSafeInteger(topN) || topN < 0 || topN > STATIC_FILE_LIMIT) throw new Error('static_top_n must be 0–15000.');
   const cards = await copyRows(source, target.db, 'titles', lightFields, `${visible}${sample ? '' : ' AND quality_gate=1'}`);
   const top = await source.query(`SELECT id,type,slug FROM titles WHERE ${visible} AND quality_gate=1 ORDER BY popularity DESC,id DESC,type LIMIT ?`, [topN]);
-  for (let offset = 0; offset < top.length; offset += 50) {
-    const selected = top.slice(offset, offset + 50);
+  // Relation rows for the static tier, fetched with join-shaped queries so
+  // SQLite seeks the (title_id,title_type) PK/index per title. The previous
+  // rowid-cursor pagination over an IN-subquery could degrade into repeated
+  // near-full scans of credits/providers (60 batches x table size), which
+  // burned the account's daily D1 read quota. 500-title batches bound the
+  // response size; snapshot contents are identical (pairs are unique).
+  const pairJoin = (table: string, alias: string) =>
+    `FROM json_each(?) p JOIN ${table} ${alias} ON ${alias}.title_id = json_extract(p.value,'$[0]') AND ${alias}.title_type = json_extract(p.value,'$[1]')`;
+  const copyRelation = async (table: string, sql: string, params: string[]) => {
+    const rows = await source.query(sql, params);
+    if (rows.length > 100_000) throw new Error(`Snapshot ${table} exceeds its 100000-row safety bound; review the build budget.`);
+    await insertRows(target.db, table, rows);
+    return rows;
+  };
+  for (let offset = 0; offset < top.length; offset += 500) {
+    const selected = top.slice(offset, offset + 500);
     const pairs = JSON.stringify(selected.map(row => [row.id, row.type]));
-    const parents = "(title_id,title_type) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))";
-    await insertRows(target.db, 'titles', await source.query("SELECT * FROM titles WHERE (id,type) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))", [pairs]));
-    for (const table of ['credits', 'providers', 'ratings_ext', 'releases']) await copyRows(source, target.db, table, '*', parents, [pairs], 100_000);
-    await copyRows(source, target.db, 'seasons', '*', "title_id IN (SELECT json_extract(value,'$[0]') FROM json_each(?) WHERE json_extract(value,'$[1]')='tv')", [pairs], 100_000);
-    await copyRows(source, target.db, 'people', '*', `id IN (SELECT person_id FROM credits WHERE ${parents})`, [pairs], 100_000);
+    await copyRelation('titles',
+      "SELECT t.* FROM json_each(?) p JOIN titles t ON t.id = json_extract(p.value,'$[0]') AND t.type = json_extract(p.value,'$[1]')", [pairs]);
+    const credits = await copyRelation('credits', `SELECT c.* ${pairJoin('credits', 'c')}`, [pairs]);
+    for (const [table, alias] of [['providers', 'pr'], ['ratings_ext', 're'], ['releases', 'rl']] as const)
+      await copyRelation(table, `SELECT ${alias}.* ${pairJoin(table, alias)}`, [pairs]);
+    const tvIds = JSON.stringify(selected.filter(row => row.type === 'tv').map(row => row.id));
+    if (tvIds !== '[]') await copyRelation('seasons',
+      'SELECT s.* FROM json_each(?) p JOIN seasons s ON s.title_id = p.value', [tvIds]);
+    const personIds = JSON.stringify([...new Set(credits.map(row => row.person_id))]);
+    if (personIds !== '[]') await copyRelation('people',
+      'SELECT p.* FROM json_each(?) j JOIN people p ON p.id = j.value', [personIds]);
   }
   for (const table of ['genres', 'collections', 'languages', 'taxonomy_overrides', 'seo_overrides', 'config', 'links', 'ad_slots', 'pages', 'redirects', 'homepage_sections']) await copyRows(source, target.db, table, '*', '1', [], 15_000);
   await copyRows(source, target.db, 'collection_titles', '*', `EXISTS(SELECT 1 FROM titles t WHERE t.id=collection_titles.title_id AND t.type=collection_titles.title_type AND ${visible}${sample ? '' : ' AND quality_gate=1'})`, [], 1_000_000);
@@ -139,6 +159,7 @@ export async function buildStatic(env = process.env) {
     if (remote) db = new HttpD1({ accountId: env.CLOUDFLARE_ACCOUNT_ID || '', databaseId: env.D1_DATABASE_ID || '', token: env.CLOUDFLARE_API_TOKEN || '' });
     else { source = await localBindings(); db = source.db; }
     const inventory = await snapshotCatalogue(db, target, production);
+    if (db instanceof HttpD1) console.info(`Static snapshot D1 rows read: ${db.rowsRead}`);
     await source?.dispose(); source = undefined;
     await target.dispose();
     const vars = Object.fromEntries(['SITE_URL', 'SITE_NAME', 'R2_PUBLIC_BASE', 'ADS_ENABLED', 'DEPLOYMENT_ENV'].filter(key => env[key] !== undefined).map(key => [key, env[key]!]));
