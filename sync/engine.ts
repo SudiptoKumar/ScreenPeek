@@ -10,7 +10,7 @@ import type { ImageStore } from './posters.ts';
 import { processImage } from './posters.ts';
 import { collectCandidates, filterCandidates } from './collectors.ts';
 import { prepareCandidates } from './prepare.ts';
-import { transformPerson } from './transform.ts';
+import { slugBase, transformPerson } from './transform.ts';
 import { persistPerson, persistTitle, refreshCounts } from './persist.ts';
 import { startSyncLog, finishSyncLog } from './log.ts';
 import type { SyncSummary } from './log.ts';
@@ -52,7 +52,11 @@ export async function runSync(options: {
     const config = Object.fromEntries((await db.query<{ key: string; value: string }>('SELECT key,value FROM config')).map(row => [row.key, row.value]));
     const threshold = Number(config.sync_popularity_gate || 10);
     const existing = new Map((await db.query<TitleState>('SELECT id,type,slug,updated_at,locked_fields,hidden,deleted,deleted_at,poster_r2,poster_color,backdrop_r2,gallery_r2 FROM titles')).map(row => [titleKey(row.type, row.id), row]));
-    const people = new Map((await db.query<PersonState>('SELECT id,slug,bio,profile_r2,locked_fields,deleted_at FROM people')).map(row => [row.id, row]));
+    // People are loaded lazily below, only for ids this run can touch.
+    // The previous full-table load read every person row (~100k) on each
+    // of the 16 daily runs and was a top burner of the D1 read quota.
+    const people = new Map<number, PersonState>();
+    const usedPeopleSlugs = new Set<string>();
     const blockedRows = await db.query<{ tmdb_id: number; type: string }>('SELECT tmdb_id,type FROM blocklist');
     const blocked = new Set(blockedRows.map(row => `${row.type}:${row.tmdb_id}`));
     // The changes window advances on any COMPLETED run (ok or partial):
@@ -124,7 +128,6 @@ export async function runSync(options: {
       freshnessHours: 24 * 7,
       maxTitles: options.maxTitles ?? Math.min(2000, Number(config.sync_max_titles || 2000)), popularityGate: manual ? 0 : threshold, perTypeMax });
     const usedSlugs = new Set([...existing.values()].map(row => row.slug));
-    const usedPeopleSlugs = new Set([...people.values()].map(row => row.slug));
     // Prepare gets the first half of the run's clock; the persist phase
     // keeps the second half. Without a deadline, preparing a large
     // selection consumed the whole budget and zero titles were stored.
@@ -209,6 +212,19 @@ export async function runSync(options: {
       }
       for (let offset = 0; offset < statements.length; offset += 100) await batch(statements.slice(offset, offset + 100));
     }
+    // Load only the people this run can touch (changed ids, manual ids,
+    // and everyone credited in the prepared titles).
+    {
+      const ids = new Set<number>([...collected.personIds, ...(options.personIds || [])]);
+      for (const item of work.prepared) for (const person of item.data.people) ids.add(person.id);
+      const list = [...ids];
+      for (let offset = 0; offset < list.length; offset += 1000) {
+        const rows = await db.query<PersonState>(
+          'SELECT id,slug,bio,profile_r2,locked_fields,deleted_at FROM people WHERE id IN (SELECT value FROM json_each(?))',
+          [JSON.stringify(list.slice(offset, offset + 1000))]);
+        for (const row of rows) { people.set(row.id, row); usedPeopleSlugs.add(row.slug); }
+      }
+    }
     async function syncPerson(person: SourcePerson, allowCreditFallback = true) {
       if (processedPeople.has(person.id) || blocked.has(`person:${person.id}`) || people.get(person.id)?.deleted_at) return;
       processedPeople.add(person.id);
@@ -221,6 +237,16 @@ export async function runSync(options: {
         if (!allowCreditFallback) return;
       }
       if (details.id !== person.id) { warn(`Person ${person.id}: mismatched detail ID.`); return; }
+      if (!previous) {
+        // The lazy people load only holds this run's ids, so precheck the
+        // slug variants transformPerson may pick against existing rows.
+        const base = slugBase(details.name) || 'person';
+        const variants = [base, `${base}-${person.id}`, `${base}-${person.id}-2`, `${base}-${person.id}-3`];
+        const taken = await db.query<{ slug: string }>(
+          'SELECT slug FROM people WHERE slug IN (SELECT value FROM json_each(?))',
+          [JSON.stringify(variants)]);
+        for (const row of taken) usedPeopleSlugs.add(row.slug);
+      }
       const data = transformPerson(details, { now, usedSlugs: usedPeopleSlugs, existingSlug: previous?.slug });
       usedPeopleSlugs.add(data.slug);
       let profile = previous?.profile_r2 || null;
@@ -374,7 +400,9 @@ export async function runSync(options: {
       })));
     }
     if (deferred.length) warn(`${deferred.length} candidates deferred to a later run.`);
-    rowsWritten += (await refreshCounts(db)).rowsWritten;
+    // A no-change run cannot have moved any hub count; skip the recount
+    // (admin edits maintain their own counts).
+    if (summary.added + summary.updated > 0) rowsWritten += (await refreshCounts(db)).rowsWritten;
     await batch([
       { sql: "DELETE FROM click_log WHERE day < date('now','-30 days')" },
       { sql: "DELETE FROM search_log WHERE day < date('now','-30 days')" },
@@ -410,5 +438,6 @@ export async function runSync(options: {
     warn(alert.warning);
     if (logId) { try { await finishSyncLog(db, logId, summary); } catch { /* Earlier log error is already reported. */ } }
   }
+  console.info(`Sync D1 rows read this run: ${(db as { rowsRead?: number }).rowsRead ?? 'n/a'}`);
   return { ...summary, rowsWritten };
 }
