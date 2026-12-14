@@ -132,15 +132,28 @@ export async function persistPerson(db: SqlClient, person: ReturnType<typeof tra
 
 /** Run once after a sync, rather than rescanning lookups for every imported title. */
 export async function refreshCounts(db: SqlClient) {
-  // The WHERE guards matter: without them every run rewrites every row
-  // of these tables (each one a counted D1 write) even when no count
-  // changed. Only rows whose count actually moved are written now.
-  const genresCount = `(SELECT count(*) FROM title_genres g JOIN titles t ON t.id=g.title_id AND t.type=g.title_type WHERE g.genre_slug=genres.slug AND t.hidden=0 AND t.deleted=0 AND t.deleted_at IS NULL)`;
-  const languagesCount = `(SELECT count(*) FROM titles t WHERE t.original_language=languages.slug AND t.hidden=0 AND t.deleted=0 AND t.deleted_at IS NULL)`;
-  const collectionsCount = `(SELECT count(*) FROM collection_titles c JOIN titles t ON t.id=c.title_id AND t.type=c.title_type WHERE c.collection_slug=collections.slug AND t.hidden=0 AND t.deleted=0 AND t.deleted_at IS NULL)`;
+  // Single-pass aggregates. The previous correlated form evaluated each
+  // count subquery twice per row (SET + WHERE guard), doubling the D1
+  // rows read (~180k per sync run). LEFT JOIN keeps zero-count rows exact,
+  // and the WHERE guard still writes only rows whose count actually moved.
+  const visible = 't.hidden=0 AND t.deleted=0 AND t.deleted_at IS NULL';
   return db.batch([
-    { sql: `UPDATE genres SET title_count=${genresCount} WHERE title_count <> ${genresCount}` },
-    { sql: `UPDATE languages SET title_count=${languagesCount} WHERE title_count <> ${languagesCount}` },
-    { sql: `UPDATE collections SET title_count=${collectionsCount} WHERE title_count <> ${collectionsCount}` },
+    { sql: `UPDATE genres SET title_count=c.n FROM (
+        SELECT g2.slug AS slug, COUNT(t.id) AS n FROM genres g2
+        LEFT JOIN title_genres g ON g.genre_slug=g2.slug
+        LEFT JOIN titles t ON t.id=g.title_id AND t.type=g.title_type AND ${visible}
+        GROUP BY g2.slug) c
+      WHERE c.slug=genres.slug AND genres.title_count<>c.n` },
+    { sql: `UPDATE languages SET title_count=c.n FROM (
+        SELECT l.slug AS slug, COUNT(t.id) AS n FROM languages l
+        LEFT JOIN titles t ON t.original_language=l.slug AND ${visible}
+        GROUP BY l.slug) c
+      WHERE c.slug=languages.slug AND languages.title_count<>c.n` },
+    { sql: `UPDATE collections SET title_count=c.n FROM (
+        SELECT c2.slug AS slug, COUNT(t.id) AS n FROM collections c2
+        LEFT JOIN collection_titles c ON c.collection_slug=c2.slug
+        LEFT JOIN titles t ON t.id=c.title_id AND t.type=c.title_type AND ${visible}
+        GROUP BY c2.slug) c
+      WHERE c.slug=collections.slug AND collections.title_count<>c.n` },
   ]);
 }
