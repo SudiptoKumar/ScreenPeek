@@ -11,7 +11,7 @@ export interface HttpD1Options {
 interface Result {
   success: true;
   results?: Record<string, unknown>[];
-  meta?: { rows_written?: number };
+  meta?: { rows_written?: number; rows_read?: number };
 }
 
 const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
@@ -42,6 +42,8 @@ function checkStatement(statement: SqlStatement) {
  * (batch transactions), and d1/platform/limits (per-statement limits).
  */
 export class HttpD1 implements SqlClient {
+  /** Cumulative D1 rows read through this client (quota accounting). */
+  rowsRead = 0;
   #endpoint: string;
   #token: string;
   #fetcher: typeof globalThis.fetch;
@@ -81,6 +83,8 @@ export class HttpD1 implements SqlClient {
     if (envelope.success !== true || !Array.isArray(envelope.result) || envelope.result.length < expectedResults
       || (Array.isArray(envelope.errors) && envelope.errors.length > 0)) throw new Error('D1 query failed or returned an incomplete batch');
     for (const result of envelope.result) {
+      const read = (result as Result)?.meta?.rows_read;
+      if (Number.isSafeInteger(read) && read! >= 0) this.rowsRead += read!;
       if (!result || typeof result !== 'object' || result.success !== true
         || (result.results !== undefined && (!Array.isArray(result.results) || result.results.some((row: unknown) => !row || typeof row !== 'object' || Array.isArray(row))))) {
         throw new Error('D1 query failed or returned invalid result rows');
