@@ -156,7 +156,7 @@ jobs:
           node scripts/tool.mjs node scripts/insight_jobs.ts alerts
           node scripts/tool.mjs node scripts/insight_jobs.ts weekly-report
       - name: Build static hubs and top titles with long-tail Worker
-        if: steps.gate.outputs.go == 'true'
+        if: vars.SCREENPEEK_DEPLOY_ENABLED == '1' && steps.gate.outputs.go == 'true' && (github.event_name == 'schedule' || inputs.deploy == true)
         env:
           STATIC_SOURCE_REMOTE: '1'
           DEPLOYMENT_ENV: production
