@@ -39,7 +39,14 @@ export async function readConfig(env: Pick<AdEnvironment, 'DB' | 'CONFIG'>, key:
     const value = await env.CONFIG.get(`config:${key}`);
     if (value !== null) return value;
   } catch { /* Read-only D1 fallback. */ }
-  return (await env.DB.prepare('SELECT value FROM config WHERE key=?').bind(key).first<{ value: string }>())?.value ?? null;
+  const value = (await env.DB.prepare('SELECT value FROM config WHERE key=?').bind(key).first<{ value: string }>())?.value ?? null;
+  // Write-through mirror (2026-12-15): keys never saved through admin were
+  // absent from KV, so every page view fell through to D1 (~17 config
+  // queries per view, 53k/day). Admin saves already mirror to KV, so
+  // caching the D1 value ('' sentinel for a missing key) keeps the same
+  // trust model and owner switches still take effect on save.
+  try { await env.CONFIG.put(`config:${key}`, value ?? ''); } catch { /* KV is a mirror; D1 stays source of truth. */ }
+  return value;
 }
 /** One resolver per request; no cross-request cache of owner-controlled switches. */
 export function createAdResolver(env: AdEnvironment, authenticatedTest = false) {
