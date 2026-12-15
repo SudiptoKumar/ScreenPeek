@@ -33,7 +33,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
       if (admin) context.locals.adminFailure = error instanceof AdminError ? { status: error.status, message: error.message } : { status: 503, message: 'Admin access is temporarily unavailable.' };
     }
   }
-  const cache = env.DEPLOYMENT_ENV === 'production' && !adTest ? (caches as unknown as { default: Cache }).default : undefined;
+  // Edge cache in preview too (2026-12-15): production-only caching meant
+  // every bot hit on detail/listing pages re-ran full D1 queries and the
+  // shared daily read limit died by mid-morning, taking AFTERWORD down.
+  // Only public 200 HTML with s-maxage is stored (see catalogue-cache), so
+  // admin/sample/no-store responses are unaffected; pages may lag catalogue
+  // updates by their TTL, as in production.
+  const cache = !adTest ? (caches as unknown as { default: Cache }).default : undefined;
   let ttls: { list: number; detail: number } | undefined;
   if (cache && !path.startsWith('/watch/')) {
     try { const config = await siteConfig(context.locals, env); ttls = { list: config.cacheTtlList, detail: config.cacheTtlDetail }; } catch { /* The page libraries' built-in TTLs apply. */ }
