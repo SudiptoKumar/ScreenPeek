@@ -11,8 +11,8 @@ name: Publish preview (workers.dev)
 
 on:
   schedule:
-    # 07:00 and 19:00 Asia/Dhaka
-    - cron: '0 1,13 * * *'
+    # 07:07 and 19:07 Asia/Dhaka (off top-of-hour: GitHub drops :00 schedules)
+    - cron: '7 1,13 * * *'
   workflow_dispatch:
 
 permissions:
