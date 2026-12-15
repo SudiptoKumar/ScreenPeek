@@ -70,12 +70,24 @@ export async function listTitles(db: D1Database, filters: ListFilters = {}): Pro
   return { titles: result.results, total, page, pages };
 }
 
+// Filter options change only when sync/admin edits land, but the years
+// DISTINCT scan walks the whole titles table on every listing/search view
+// (a top per-view D1 read cost under bot traffic, 2026-12-15). Memoize
+// per database handle for an hour; a fresh isolate simply re-reads.
+const filterOptionsMemo = new WeakMap<D1Database, { at: number; value: Promise<{ genres: Array<{ slug: string; name: string }>; years: number[] }> }>();
 export async function listFilterOptions(db: D1Database) {
-  const [genres, years] = await Promise.all([
-    db.prepare(`SELECT g.slug,COALESCE(NULLIF(o.display_name,''),g.name) name FROM genres g LEFT JOIN taxonomy_overrides o ON o.kind='genre' AND o.slug=g.slug AND o.deleted_at IS NULL WHERE g.title_count>0 AND COALESCE(o.hidden,0)=0 ORDER BY COALESCE(o.ord,0),name`).all<{ slug: string; name: string }>(),
-    db.prepare('SELECT DISTINCT year FROM titles t WHERE year IS NOT NULL AND ' + visible + ' ORDER BY year DESC').all<{ year: number }>(),
-  ]);
-  return { genres: genres.results, years: years.results.map(row => row.year) };
+  const hit = filterOptionsMemo.get(db);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.value;
+  const value = (async () => {
+    const [genres, years] = await Promise.all([
+      db.prepare(`SELECT g.slug,COALESCE(NULLIF(o.display_name,''),g.name) name FROM genres g LEFT JOIN taxonomy_overrides o ON o.kind='genre' AND o.slug=g.slug AND o.deleted_at IS NULL WHERE g.title_count>0 AND COALESCE(o.hidden,0)=0 ORDER BY COALESCE(o.ord,0),name`).all<{ slug: string; name: string }>(),
+      db.prepare('SELECT DISTINCT year FROM titles t WHERE year IS NOT NULL AND ' + visible + ' ORDER BY year DESC').all<{ year: number }>(),
+    ]);
+    return { genres: genres.results, years: years.results.map(row => row.year) };
+  })();
+  filterOptionsMemo.set(db, { at: Date.now(), value });
+  value.catch(() => { if (filterOptionsMemo.get(db)?.value === value) filterOptionsMemo.delete(db); });
+  return value;
 }
 
 export async function homeTitles(db: D1Database, includeUngated = false) {
