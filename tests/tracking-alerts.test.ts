@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { localBindings, applyLocalSql } from '../sync/local.ts';
 import { dispatchUnsent, evaluateAlerts, raiseAlert } from '../src/lib/tracking/alerts.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 import { recordCapAlerts } from '../src/lib/tracking/routing.ts';
 import { runLinkHealth } from '../src/lib/tracking/health.ts';
 import { buildWeeklyReport, sendWeeklyReport } from '../src/lib/tracking/report.ts';
@@ -32,6 +33,7 @@ async function alertEnv() {
   for (const file of (await readdir('db/migrations')).filter(name => name.endsWith('.sql')).sort())
     await applyLocalSql(local.database, await readFile(`db/migrations/${file}`, 'utf8'));
   await local.db.batch([{ sql: "UPDATE config SET value='1' WHERE key='tracking_enabled'" }]);
+  bumpReadMemoGeneration(); // tracking config changed; drop read memos
   const kv = new Map<string, string>();
   const env = {
     DB: local.database,
@@ -56,6 +58,7 @@ test('G26.1 alert dedupe: 50 cap hits and repeated raises leave exactly one row 
     assert.equal(rows.length, 2);
     // With telegram configured, dispatch marks rows sent exactly once.
     await local.db.batch([{ sql: "UPDATE config SET value='telegram' WHERE key='tracking_alert_channels'" }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const okFetcher = (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch;
     assert.equal(await dispatchUnsent(env, okFetcher), 2);
     assert.equal(await dispatchUnsent(env, okFetcher), 0);
@@ -115,9 +118,11 @@ test('G26.3 weekly report numbers equal the aggregate numbers for the same range
       { sql: "UPDATE config SET value='telegram' WHERE key='tracking_alert_channels'" },
       { sql: `UPDATE config SET value='${weekday === 'monday' ? 'tuesday' : 'monday'}' WHERE key='tracking_report_day'` },
     ]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const okFetcher = (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch;
     assert.equal((await sendWeeklyReport(env, okFetcher)).reason, 'not_report_day');
     await local.db.batch([{ sql: `UPDATE config SET value='${weekday}' WHERE key='tracking_report_day'` }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const sent = await sendWeeklyReport(env, okFetcher);
     assert.equal(sent.sent, true);
     assert.deepEqual(sent.totals, expected);
@@ -137,6 +142,7 @@ test('G26.4 reporting API: disabled without a key secret, 401 without the key, c
     // No secret name configured at all → disabled (404).
     assert.equal(await authStatus(), 404);
     await local.db.batch([{ sql: "UPDATE config SET value='TRACKING_API_KEY' WHERE key='tracking_api_key'" }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     // Name configured but the secret itself does not exist → still disabled.
     assert.equal(await authStatus('anything'), 404);
     apiEnv.TRACKING_API_KEY = 'the-real-key';
@@ -148,6 +154,7 @@ test('G26.4 reporting API: disabled without a key secret, 401 without the key, c
       { sql: `INSERT INTO tr_click_daily(day,slug,country,device_type,dest_host,currency,clicks,conversions,revenue_minor) VALUES('${today}','link-a','','','','USD',40,3,250)` },
       { sql: `INSERT INTO tr_page_daily(day,page_url,page_type,pageviews,unique_sessions) VALUES('${today}','/','home',90,30)` },
     ]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const filters: InsightApiFilters = { from: today, to: today, link: '', country: '', device: '' };
     const stats = await insightStats(local.database, filters);
     assert.equal(stats.totals.clicks, 40);

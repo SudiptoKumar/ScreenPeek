@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { localBindings, applyLocalSql } from '../sync/local.ts';
 import { planShifts, runAutoopt } from '../src/lib/tracking/autoopt.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 test('G20.1 planShifts: at most 20 points, locked and under-floor variants never move', () => {
   const scores = new Map([[1, { clicks: 500, epcMinor: 900 }], [2, { clicks: 500, epcMinor: 100 }], [3, { clicks: 500, epcMinor: 50 }]]);
@@ -38,6 +39,7 @@ test('G20.2 suggestion mode logs without moving weights; apply mode shifts and l
       { sql: "INSERT INTO tr_link_settings(slug,autoopt) VALUES('opt-link',1)" },
       { sql: "INSERT INTO tr_link_variants(id,link_slug,dest_url,weight,active) VALUES(1,'opt-link','https://example.com/a',50,1),(2,'opt-link','https://example.com/b',50,1)" },
     ]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     // 10 clicks per variant today (floor lowered to 5 for this test);
     // variant 1 converts at 500 minor/click, variant 2 at zero.
     const statements = [];
@@ -48,6 +50,7 @@ test('G20.2 suggestion mode logs without moving weights; apply mode shifts and l
     }
     await local.db.batch(statements);
     await local.db.batch([{ sql: "UPDATE config SET value='5' WHERE key='tracking_autoopt_min_clicks'" }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const store = new Map<string, string>();
     const env = {
       DB: local.database,
@@ -62,6 +65,7 @@ test('G20.2 suggestion mode logs without moving weights; apply mode shifts and l
     let weights = await local.db.query<{ id: number; weight: number }>('SELECT id, weight FROM tr_link_variants ORDER BY id');
     assert.deepEqual(weights, [{ id: 1, weight: 50 }, { id: 2, weight: 50 }]); // unchanged in suggestion mode
     await local.db.batch([{ sql: "UPDATE config SET value='1' WHERE key='tracking_autoopt_apply'" }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const applied = await runAutoopt(env);
     assert.equal(applied.proposals[0].applied, true);
     weights = await local.db.query<{ id: number; weight: number }>('SELECT id, weight FROM tr_link_variants ORDER BY id');

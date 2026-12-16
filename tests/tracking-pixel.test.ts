@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { localBindings, applyLocalSql } from '../sync/local.ts';
 import { ingestPixel } from '../src/lib/tracking/pixel.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 // Gate G22 — browser pixel conversions (F22, docs/06).
 async function pixelEnv() {
@@ -22,6 +23,7 @@ async function pixelEnv() {
     { sql: "INSERT INTO tr_clicks(click_id,ts,slug,country,device_type,visitor_id,session_id,dest_host) VALUES('click-new',datetime('now','-2 hours'),'link-new','GB','mobile','visitor-b','s3','new.example.com')" },
     { sql: "INSERT INTO tr_clicks(click_id,ts,slug,country,device_type,visitor_id,session_id,dest_host) VALUES('click-ancient',datetime('now','-40 days'),'link-old','GB','mobile','visitor-c','s4','old.example.com')" },
   ]);
+  bumpReadMemoGeneration(); // tracking config changed; drop read memos
   const kv = new Map<string, string>();
   const env = {
     DB: local.database,
@@ -77,6 +79,7 @@ test('G22.3 cookie fallback attributes by mode: last takes the newest click, fir
       { sql: "UPDATE config SET value='first' WHERE key='tracking_attribution_mode'" },
       { sql: 'DELETE FROM tr_conversions' },
     ]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const first = await ingestPixel(env, 'testnet', request('sp_vid=visitor-b'), params({ event: 'signup', payout: '1.00', txid: 'PX201' }));
     assert.equal(first.result, 'matched');
     rows = await local.db.query<{ click_id: string }>('SELECT click_id FROM tr_conversions');
@@ -105,6 +108,7 @@ test('G22.5 dark: tracking off answers 404 and stores nothing', { timeout: 60_00
   const { state, local, env } = await pixelEnv();
   try {
     await local.db.batch([{ sql: "UPDATE config SET value='0' WHERE key='tracking_enabled'" }]);
+    bumpReadMemoGeneration(); // tracking config changed; drop read memos
     const outcome = await ingestPixel(env, 'testnet', request(), params({ cid: 'click-px-1', event: 'purchase', payout: '7.25', txid: 'PX100' }));
     assert.equal(outcome.status, 404);
     assert.equal(outcome.result, 'dark');

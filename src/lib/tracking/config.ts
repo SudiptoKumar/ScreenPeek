@@ -1,3 +1,4 @@
+import { readMemoGen } from '../catalogue.ts';
 // ScreenPeek Insight — tracking configuration.
 //
 // Every Insight behaviour is driven by `tracking_*` rows in the existing
@@ -131,17 +132,17 @@ export function parseTrackingConfig(rows: Record<string, string>): TrackingConfi
 // every beacon/click, reading ~40 config rows each time. Owner switch
 // changes may lag up to a minute per isolate; the /go/ hot path reads
 // its switches from KV directly and stays instant.
-const trackingConfigMemo = new WeakMap<D1Database, { at: number; value: Promise<TrackingConfig> }>();
+const trackingConfigMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<TrackingConfig> }>();
 export async function readTrackingConfig(db: D1Database): Promise<TrackingConfig> {
   const hit = trackingConfigMemo.get(db);
-  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  if (hit && hit.gen === readMemoGen() && Date.now() - hit.at < 60_000) return hit.value;
   const value = (async () => {
     const result = await db.prepare("SELECT key, value FROM config WHERE key LIKE 'tracking_%'").all<{ key: string; value: string }>();
     const rows: Record<string, string> = {};
     for (const row of result.results || []) rows[row.key] = row.value;
     return parseTrackingConfig(rows);
   })();
-  trackingConfigMemo.set(db, { at: Date.now(), value });
+  trackingConfigMemo.set(db, { at: Date.now(), gen: readMemoGen(), value });
   value.catch(() => { if (trackingConfigMemo.get(db)?.value === value) trackingConfigMemo.delete(db); });
   return value;
 }

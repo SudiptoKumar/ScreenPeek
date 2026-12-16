@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { localBindings, applyLocalSql } from '../sync/local.ts';
 import { ingestPostback, mapStatus, payoutToMinor } from '../src/lib/tracking/postback.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 // Gate G8 — postbacks + conversions, driven by the v1 test vectors.
 const vectors = JSON.parse(await readFile('tests/fixtures/tracking-vectors.json', 'utf8')) as {
@@ -19,8 +20,9 @@ async function postbackEnv() {
     await applyLocalSql(local.database, await readFile(`db/migrations/${file}`, 'utf8'));
   await local.db.batch([
     { sql: "UPDATE config SET value='1' WHERE key='tracking_enabled'" },
-    { sql: "INSERT INTO tr_clicks(click_id,ts,slug,country,device_type,visitor_id,session_id,sp_page,dest_host) VALUES('click-real-1','2026-11-13 01:00:00','smartlink-main','US','desktop','v1','s1','/movie/dune-part-two-2024/','example.com')" },
+    { sql: "INSERT INTO tr_clicks(click_id,ts,slug,country,device_type,visitor_id,session_id,sp_page,dest_host) VALUES('click-real-1',datetime('now','-1 day'),'smartlink-main','US','desktop','v1','s1','/movie/dune-part-two-2024/','example.com')" },
   ]);
+  bumpReadMemoGeneration(); // tracking config changed; drop read memos
   const env = { DB: local.database, TRACKING_PB_SECRET_TESTNET: 'topsecret' } as { DB: D1Database } & Record<string, unknown>;
   return { state, local, env };
 }
