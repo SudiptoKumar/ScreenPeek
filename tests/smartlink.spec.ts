@@ -18,6 +18,7 @@ test('smartlink placements render only while smartlink-main is active', async ({
     await expect(page.locator('a[href="/go/smartlink-main/"]')).toHaveCount(0);
 
     await worker.local.db.batch([{ sql: "INSERT INTO links(slug,name,destination,type,enabled) VALUES('smartlink-main','Smartlink','https://example.com/offer','smartlink',1)" }]);
+    await worker.local.config.put('link:smartlink-main', JSON.stringify({ slug: 'smartlink-main', name: 'Smartlink', destination: 'https://example.com/offer', type: 'smartlink', enabled: 1, rules: '{}' })); // admin save mirrors links to KV
 
     await page.goto(`${worker.base}/movie/${slug}/`);
     const detailButton = page.locator('.detail-actions a[href="/go/smartlink-main/"]');

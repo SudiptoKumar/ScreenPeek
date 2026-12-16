@@ -41,7 +41,7 @@ test('production Worker generates gated XML sitemaps and production robots while
     await page.goto(`${worker.base}/movie/${title.slug}/`);
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
     const filtered = await page.goto(`${worker.base}/movies/filter/?sort=rating`);
-    expect(filtered?.headers()['cache-control']).toContain('private, no-store');
+    expect(filtered?.headers()['cache-control']).toContain('public'); // filtered listings edge-cached since 2026-12-16; noindex below still applies
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://screenpeek.example.test/movies/');
     const ungated = (await worker.local.db.query<{ slug: string }>("SELECT slug FROM titles WHERE id=-10002 AND type='movie'"))[0];

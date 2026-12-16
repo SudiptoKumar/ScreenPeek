@@ -9,6 +9,7 @@ test('configured codes stay in their placements; popunder admits once and is abs
   const page = await context.newPage();
   try {
     await worker.local.db.batch([{ sql: "UPDATE config SET value='1' WHERE key='ads_enabled'" }]);
+    await worker.local.config.put('config:ads_enabled', '1'); // admin save mirrors config to KV; mirror it here too
     const put = async (page: string, placement: string, code: string) => worker.local.config.put(`ad:${page}:${placement}`, JSON.stringify({ page_type: page, placement, code, enabled: 1 }));
     await put('detail', 'native', '<div id="detail-test-ad">Detail test ad</div><script>document.body.dataset.displayTest="original";</script>');
     await put('global', 'social_bar', '<script>document.body.dataset.socialTest="global";</script>');
