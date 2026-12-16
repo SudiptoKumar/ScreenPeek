@@ -2,6 +2,8 @@ import { countryCookie, requestCountry } from './geo.ts';
 /** Internal HTML cache has an explicit country key and never stores a cookie. */
 export async function cachedWatch(request: Request, cache: Cache | undefined, next: () => Promise<Response>) {
   if (!cache || request.method !== 'GET' || new URL(request.url).searchParams.has('adtest')) return next();
+  // Hard reloads revalidate, same as the catalogue cache (2026-12-16).
+  if (/\bno-cache\b/.test(request.headers.get('Cache-Control') || '')) return next();
   const country = requestCountry(request);
   const url = new URL('/__watch-cache/', request.url);
   url.searchParams.set('path', new URL(request.url).pathname); url.searchParams.set('country', country);
