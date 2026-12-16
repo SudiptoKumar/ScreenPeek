@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { localBindings, applyLocalSql } from '../sync/local.ts';
 import { canonicalUrl, episodeSchema, personSchema, productionSeo, schemaJson, seasonSchema, siteOrigin, titleSchema, trailerSchema } from '../src/lib/seo.ts';
 import { robots, sitemapCount, sitemapIndex, sitemapPart } from '../src/lib/sitemaps.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 import { loadTitlePage } from '../src/lib/detail.ts';
 import { loadPersonPage } from '../src/lib/people.ts';
 import { loadEpisodePage, loadSeasonPage } from '../src/lib/seasons.ts';
@@ -78,6 +79,7 @@ test('actual D1 sitemaps exclude ungated/hidden/deleted/trashed/overridden data 
     assert.equal((await sitemapPart(env, 'titles', '3')).status, 404);
     assert.equal((await sitemapPart(env, 'titles', '01')).status, 404);
     await local.db.batch([{ sql: "INSERT INTO config(key,value) VALUES('dev:fixture_import','1')" }]);
+    bumpReadMemoGeneration(); // sample-mode flag changed; drop read memos
     assert.doesNotMatch(await (await sitemapPart(env, 'titles')).text(), /<url>/);
     assert.doesNotMatch(await (await sitemapIndex(env)).text(), /<loc>/);
     assert.doesNotMatch(await (await sitemapPart({ ...env, DEPLOYMENT_ENV: 'preview' }, 'titles')).text(), /<url>/);
