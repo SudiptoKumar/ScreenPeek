@@ -133,9 +133,9 @@ export function parseTrackingConfig(rows: Record<string, string>): TrackingConfi
 // changes may lag up to a minute per isolate; the /go/ hot path reads
 // its switches from KV directly and stays instant.
 const trackingConfigMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<TrackingConfig> }>();
-export async function readTrackingConfig(db: D1Database): Promise<TrackingConfig> {
+export async function readTrackingConfig(db: D1Database, fresh = false): Promise<TrackingConfig> {
   const hit = trackingConfigMemo.get(db);
-  if (hit && hit.gen === readMemoGen() && Date.now() - hit.at < 60_000) return hit.value;
+  if (!fresh && hit && hit.gen === readMemoGen() && Date.now() - hit.at < 60_000) return hit.value;
   const value = (async () => {
     const result = await db.prepare("SELECT key, value FROM config WHERE key LIKE 'tracking_%'").all<{ key: string; value: string }>();
     const rows: Record<string, string> = {};

@@ -8,6 +8,7 @@ test('smartlink placements render only while smartlink-main is active', async ({
   test.setTimeout(60_000);
   const worker = await testWorker({ ADS_ENABLED: '0' });
   const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  await context.setExtraHTTPHeaders({ 'Cache-Control': 'no-cache' }); // config flips must revalidate past the edge cache
   const page = await context.newPage();
   try {
     const slug = (await worker.local.db.query<{ slug: string }>("SELECT slug FROM titles WHERE id=-10001 AND type='movie'"))[0].slug;

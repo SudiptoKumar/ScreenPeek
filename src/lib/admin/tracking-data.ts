@@ -29,7 +29,7 @@ export interface TrackingOverview {
 
 export async function trackingOverview(env: { DB: D1Database; CONFIG: KVNamespace }): Promise<TrackingOverview> {
   const db = env.DB;
-  const cfg = await readTrackingConfig(db);
+  const cfg = await readTrackingConfig(db, true);
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   const engine = new QuotaEngine(env.CONFIG);

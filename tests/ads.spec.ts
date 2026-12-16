@@ -5,6 +5,7 @@ test('configured codes stay in their placements; popunder admits once and is abs
   test.setTimeout(60_000);
   const worker = await testWorker({ ADS_ENABLED: '1' });
   const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  await context.setExtraHTTPHeaders({ 'Cache-Control': 'no-cache' }); // config flips must revalidate past the edge cache
   const page = await context.newPage();
   try {
     await worker.local.db.batch([{ sql: "UPDATE config SET value='1' WHERE key='ads_enabled'" }]);

@@ -13,7 +13,7 @@ async function waitForEvent(worker: Awaited<ReturnType<typeof testWorker>>, even
 
 test('G6.2/G6.3/G6.4 (T2 off) + G6.5: pageview fields land, exit records scroll + duration, T2 fields empty, page budget holds', async ({ browser }) => {
   const worker = await testWorker({ ADS_ENABLED: '0' }, 8790);
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' }) // real UA: bot-UA beacon events are dropped since 2026-12-16;
   const page = await context.newPage();
   try {
     await worker.local.db.batch([{ sql: "UPDATE config SET value='1' WHERE key='tracking_enabled'" }]);
@@ -42,7 +42,7 @@ test('G6.2/G6.3/G6.4 (T2 off) + G6.5: pageview fields land, exit records scroll 
 
 test('G6.4 (T2 on, owner-loosened 2026-11-13: no opt-in cookie needed): canvas hash and WebGL renderer are collected in Chromium', async ({ browser }) => {
   const worker = await testWorker({ ADS_ENABLED: '0' }, 8790);
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' }) // real UA: bot-UA beacon events are dropped since 2026-12-16;
   const page = await context.newPage();
   try {
     await worker.local.db.batch([

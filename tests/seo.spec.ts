@@ -22,7 +22,7 @@ test('preview canonicals and detail structured metadata remain safe across count
 
 test('production Worker generates gated XML sitemaps and production robots while ungated details remain noindex', async ({ browser }) => {
   const worker = await testWorker({ DEPLOYMENT_ENV: 'production', SITE_URL: 'https://screenpeek.example.test', ADS_ENABLED: '0' });
-  const context = await browser.newContext();
+  const context = await browser.newContext({ extraHTTPHeaders: { 'Cache-Control': 'no-cache' } }); // revalidate past the edge cache
   const page = await context.newPage();
   try {
     await worker.local.db.batch([

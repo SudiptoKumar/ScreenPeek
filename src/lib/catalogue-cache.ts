@@ -130,6 +130,9 @@ export async function matchFreshCatalogue(
   now: () => number = Date.now,
 ): Promise<Response | null> {
   if (!cache) return null;
+  // Hard reloads (Cache-Control: no-cache) revalidate; the render is
+  // still miss-throttled in cachedCatalogue.
+  if (/\bno-cache\b/.test(request.headers.get('Cache-Control') || '')) return null;
   const key = catalogueCacheKey(request);
   if (!key) return null;
   try {
@@ -161,7 +164,8 @@ export async function cachedCatalogue(
     const hit = await cache.match(key);
     if (hit) {
       const effectiveTtl = ttl ?? storedTtl(hit);
-      if (isFresh(hit, effectiveTtl, now)) return serveCopy(hit, effectiveTtl, false);
+      const revalidate = /\bno-cache\b/.test(request.headers.get('Cache-Control') || '');
+      if (!revalidate && isFresh(hit, effectiveTtl, now)) return serveCopy(hit, effectiveTtl, false);
       stale = hit;
     }
   } catch { /* Render if unavailable. */ }

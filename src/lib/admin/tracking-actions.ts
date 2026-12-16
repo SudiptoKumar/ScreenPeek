@@ -95,7 +95,7 @@ export async function trackingAction(env: TrackingActionEnvironment, identity: A
 
   if (action === 'tracking_retention') {
     const dryRun = form.get('dry_run') === '1';
-    const cfg = await readTrackingConfig(env.DB);
+    const cfg = await readTrackingConfig(env.DB, true);
     const result = await runRetention(env.DB, cfg, dryRun);
     await log(env, identity, 'tracking_retention', result);
     const parts = `clicks ${result.clicks}, events ${result.events}, sessions ${result.sessions}, postback log ${result.postbacksRaw}`;
@@ -108,7 +108,7 @@ export async function trackingAction(env: TrackingActionEnvironment, identity: A
     // A permanent test click carries the tester's conversions so they
     // land as is_test rows and can be purged with the test-data tool.
     await env.DB.prepare("INSERT OR IGNORE INTO tr_clicks(click_id,slug,link_name,is_test) VALUES('test-click-tester','postback-test','Postback tester',1)").run();
-    const cfg = await readTrackingConfig(env.DB);
+    const cfg = await readTrackingConfig(env.DB, true);
     let secretName = `TRACKING_PB_SECRET_${network.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
     try {
       const networks = JSON.parse(cfg.networksJson || '{}') as Record<string, { secret_config_key?: string }>;

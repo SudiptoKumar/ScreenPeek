@@ -42,17 +42,11 @@ let readMemoGeneration = 0;
 export function bumpReadMemoGeneration() { readMemoGeneration++; }
 export const readMemoGen = () => readMemoGeneration;
 
-const sampleMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<boolean> }>();
 export async function sampleMode(db: D1Database) {
-  const hit = sampleMemo.get(db);
-  if (hit && hit.gen === readMemoGeneration && Date.now() - hit.at < 300_000) return hit.value;
-  const value = (async () => {
-    const row = await db.prepare("SELECT COUNT(*) AS count FROM config WHERE key IN ('dev:sample_data','dev:fixture_import') AND value NOT IN ('','0')").first<{ count: number }>();
-    return Boolean(row?.count);
-  })();
-  sampleMemo.set(db, { at: Date.now(), gen: readMemoGeneration, value });
-  value.catch(() => { if (sampleMemo.get(db)?.value === value) sampleMemo.delete(db); });
-  return value;
+  // PK-indexed count (~2 rows read): deliberately not memoized, the
+  // flag must flip instantly for sitemap/sample behaviour.
+  const row = await db.prepare("SELECT COUNT(*) AS count FROM config WHERE key IN ('dev:sample_data','dev:fixture_import') AND value NOT IN ('','0')").first<{ count: number }>();
+  return Boolean(row?.count);
 }
 
 // Listing totals: COUNT(*) over the visible/gated catalogue scans

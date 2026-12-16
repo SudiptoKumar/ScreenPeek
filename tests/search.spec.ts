@@ -45,5 +45,5 @@ test('search results paginate and filter without JavaScript; the API caps result
   const response = await request.get('/api/search/?q=Sample&limit=999');
   expect(response.status()).toBe(200);
   expect((await response.json()).results).toHaveLength(8);
-  expect(response.headers()['cache-control']).toBe('no-store');
+  expect(response.headers()['cache-control']).toContain('public'); // edge-cached since 2026-12-16 deep trim
 });
