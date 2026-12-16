@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { episodePath, loadEpisodePage, loadSeasonPage, seasonPath } from '../src/lib/seasons.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 test('season and episode queries use actual D1 with canonical paths, visibility and pagination', { timeout: 15_000 }, async context => {
   const state = await mkdtemp(resolve(tmpdir(), 'screenpeek-seasons-'));
@@ -99,6 +100,7 @@ test('season and episode queries use actual D1 with canonical paths, visibility 
 
     await context.test('live ungated parents remain noindex; successful live pages use the documented cache policy', async () => {
       await local.db.query("DELETE FROM config WHERE key IN ('dev:sample_data','dev:fixture_import')");
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
       const ungated = await loadSeasonPage(db, tvSlug, '2');
       const ungatedEpisode = await loadEpisodePage(db, tvSlug, '2', '2');
       assert.equal(ungated.sample, false); assert.equal(ungated.status, 200); assert.equal(ungated.noindex, true);

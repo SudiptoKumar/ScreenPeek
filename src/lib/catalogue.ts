@@ -32,9 +32,49 @@ export function parseListFilters(url: URL, type?: 'movie' | 'tv'): ListFilters {
   };
 }
 
+// Sample/fixture flags flip only during owner test imports, but this
+// ran on every page render. Memoize per database handle for 5 minutes
+// (2026-12-16 deep trim); a fresh isolate simply re-reads.
+
+// Read-memo generation: bumped by tests (and available to admin write
+// paths) to drop every in-isolate read memo at once.
+let readMemoGeneration = 0;
+export function bumpReadMemoGeneration() { readMemoGeneration++; }
+export const readMemoGen = () => readMemoGeneration;
+
+const sampleMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<boolean> }>();
 export async function sampleMode(db: D1Database) {
-  const row = await db.prepare("SELECT COUNT(*) AS count FROM config WHERE key IN ('dev:sample_data','dev:fixture_import') AND value NOT IN ('','0')").first<{ count: number }>();
-  return Boolean(row?.count);
+  const hit = sampleMemo.get(db);
+  if (hit && hit.gen === readMemoGeneration && Date.now() - hit.at < 300_000) return hit.value;
+  const value = (async () => {
+    const row = await db.prepare("SELECT COUNT(*) AS count FROM config WHERE key IN ('dev:sample_data','dev:fixture_import') AND value NOT IN ('','0')").first<{ count: number }>();
+    return Boolean(row?.count);
+  })();
+  sampleMemo.set(db, { at: Date.now(), gen: readMemoGeneration, value });
+  value.catch(() => { if (sampleMemo.get(db)?.value === value) sampleMemo.delete(db); });
+  return value;
+}
+
+// Listing totals: COUNT(*) over the visible/gated catalogue scans
+// thousands of rows on every uncached listing render — the single
+// biggest per-request read cost left. Totals change only when sync or
+// admin edits land, so memoize per filter signature for an hour
+// (2026-12-16 deep trim). The displayed total itself is unchanged
+// (exact COUNT, never the stored title_count, which excludes the
+// quality gate); it may lag a sync by up to an hour per isolate.
+const countMemo = new WeakMap<D1Database, Map<string, { at: number; gen: number; value: Promise<number> }>>();
+async function listingCount(db: D1Database, where: string, values: Array<string | number>): Promise<number> {
+  let memo = countMemo.get(db);
+  if (!memo) { memo = new Map(); countMemo.set(db, memo); }
+  const key = where + '|' + JSON.stringify(values);
+  const hit = memo.get(key);
+  if (hit && hit.gen === readMemoGeneration && Date.now() - hit.at < 3_600_000) return hit.value;
+  if (memo.size >= 500) memo.clear();
+  const value = (async () =>
+    (await db.prepare(`SELECT COUNT(*) AS total FROM titles t WHERE ${where}`).bind(...values).first<{ total: number }>())?.total || 0)();
+  memo.set(key, { at: Date.now(), gen: readMemoGeneration, value });
+  value.catch(() => { if (memo.get(key)?.value === value) memo.delete(key); });
+  return value;
 }
 
 export async function listTitles(db: D1Database, filters: ListFilters = {}): Promise<CataloguePage> {
@@ -61,8 +101,8 @@ export async function listTitles(db: D1Database, filters: ListFilters = {}): Pro
   const orders = { popular: 't.popularity DESC', newest: 't.added_at DESC', rating: 't.vote_average DESC,t.vote_count DESC', release: 't.release_date DESC' };
   const order = filters.mode === 'new' ? orders.newest : filters.mode === 'upcoming' ? 't.release_date ASC' : filters.mode === 'top10' ? orders.popular : orders[filters.sort || 'popular'] || orders.popular;
   const where = clauses.join(' AND ');
-  const count = await db.prepare(`SELECT COUNT(*) AS total FROM titles t WHERE ${where}`).bind(...values).first<{ total: number }>();
-  const total = filters.mode === 'top10' ? Math.min(10, count?.total || 0) : count?.total || 0;
+  const counted = await listingCount(db, where, values);
+  const total = filters.mode === 'top10' ? Math.min(10, counted) : counted;
   const pages = Math.max(1, Math.ceil(total / 24));
   const page = Number.isSafeInteger(filters.page) && (filters.page || 0) > 0 ? filters.page! : 1;
   if (page > pages) return { titles: [], total, page, pages };
@@ -74,10 +114,10 @@ export async function listTitles(db: D1Database, filters: ListFilters = {}): Pro
 // DISTINCT scan walks the whole titles table on every listing/search view
 // (a top per-view D1 read cost under bot traffic, 2026-12-15). Memoize
 // per database handle for an hour; a fresh isolate simply re-reads.
-const filterOptionsMemo = new WeakMap<D1Database, { at: number; value: Promise<{ genres: Array<{ slug: string; name: string }>; years: number[] }> }>();
+const filterOptionsMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<{ genres: Array<{ slug: string; name: string }>; years: number[] }> }>();
 export async function listFilterOptions(db: D1Database) {
   const hit = filterOptionsMemo.get(db);
-  if (hit && Date.now() - hit.at < 3_600_000) return hit.value;
+  if (hit && hit.gen === readMemoGeneration && Date.now() - hit.at < 3_600_000) return hit.value;
   const value = (async () => {
     const [genres, years] = await Promise.all([
       db.prepare(`SELECT g.slug,COALESCE(NULLIF(o.display_name,''),g.name) name FROM genres g LEFT JOIN taxonomy_overrides o ON o.kind='genre' AND o.slug=g.slug AND o.deleted_at IS NULL WHERE g.title_count>0 AND COALESCE(o.hidden,0)=0 ORDER BY COALESCE(o.ord,0),name`).all<{ slug: string; name: string }>(),
@@ -85,7 +125,7 @@ export async function listFilterOptions(db: D1Database) {
     ]);
     return { genres: genres.results, years: years.results.map(row => row.year) };
   })();
-  filterOptionsMemo.set(db, { at: Date.now(), value });
+  filterOptionsMemo.set(db, { at: Date.now(), gen: readMemoGeneration, value });
   value.catch(() => { if (filterOptionsMemo.get(db)?.value === value) filterOptionsMemo.delete(db); });
   return value;
 }

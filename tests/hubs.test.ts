@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { loadHubPage } from '../src/lib/hubs.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 const url = (path: string) => new URL(path, 'https://screenpeek.example');
 
@@ -103,10 +104,12 @@ test('taxonomy and list hubs read actual D1 with memberships, ordering, visibili
 
     await context.test('live hubs exclude ungated titles, retain empty noindex pages and cache successful lists for one hour', async () => {
       await local.db.query("DELETE FROM config WHERE key IN ('dev:sample_data','dev:fixture_import')");
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
       const empty = await loadHubPage(db, 'collection', url('/collection/sample-picks/'), 'sample-picks');
       assert.equal(empty.status, 200); assert.equal(empty.sample, false); assert.equal(empty.catalogue.total, 0);
       assert.equal(empty.noindex, true); assert.equal(empty.cacheControl, 'public, s-maxage=3600, stale-while-revalidate=604800');
       await local.db.query('UPDATE titles SET quality_gate=1 WHERE id IN (-10001,-10002,-10005)');
+      bumpReadMemoGeneration();
       const populated = await loadHubPage(db, 'language', url('/language/en/'), 'en');
       assert.equal(populated.status, 200); assert.equal(populated.catalogue.total, 2); assert.equal(populated.noindex, false);
       assert.deepEqual(populated.catalogue.titles.map(title => title.id), [-10002, -10001]);

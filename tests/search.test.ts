@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { localBindings, applyLocalSql, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { loadSearchPage, matchQuery, searchText, searchTitles } from '../src/lib/search.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 import { handleSearch } from '../functions/api/search.ts';
 
 test('search text compiles literal AND-prefix terms rather than accepting FTS operators', () => {
@@ -68,7 +69,9 @@ test('search operates against actual local D1 with bounded API results and safe 
       await local.db.batch([{ sql: "UPDATE titles SET poster_r2='poster/fixture_w185.webp' WHERE id<0" }]);
       const response = await handleSearch(new Request('https://example.test/api/search?q=Sample&limit=999'), { DB: db, R2_PUBLIC_BASE: 'https://img.example.test' });
       assert.equal(response.status, 200);
-      assert.equal(response.headers.get('cache-control'), 'no-store');
+      // Suggestions are edge-cacheable since the 2026-12-16 deep trim;
+      // errors (below) stay no-store.
+      assert.equal(response.headers.get('cache-control'), 'public, s-maxage=600, stale-while-revalidate=604800');
       assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
       assert.match(response.headers.get('content-type')!, /application\/json/);
       const body = await response.json() as { results: Array<Record<string, unknown>> };
@@ -102,6 +105,7 @@ test('search operates against actual local D1 with bounded API results and safe 
         { sql: 'UPDATE titles SET deleted=1 WHERE id=-10049' },
         { sql: "UPDATE titles SET deleted_at='2026-11-09T00:00:00Z' WHERE id=-10048" },
       ]);
+      bumpReadMemoGeneration();
       const sample = await searchTitles(db, 'Sample', { includeUngated: true });
       assert.equal(sample.total, 47);
       assert.ok(sample.titles.every(title => ![-10050, -10049, -10048].includes(title.id)));
@@ -109,6 +113,8 @@ test('search operates against actual local D1 with bounded API results and safe 
         { sql: "DELETE FROM config WHERE key IN ('dev:sample_data','dev:fixture_import')" },
         { sql: 'UPDATE titles SET quality_gate=1 WHERE id IN (-10001,-10002,-10048,-10049,-10050)' },
       ]);
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
+      bumpReadMemoGeneration();
       const live = await searchTitles(db, 'Sample');
       assert.equal(live.total, 2);
       assert.deepEqual(live.titles.map(title => title.id).sort((a, b) => a - b), [-10002, -10001]);
@@ -116,9 +122,10 @@ test('search operates against actual local D1 with bounded API results and safe 
       assert.equal(((await response.json()) as { results: unknown[] }).results.length, 2);
     });
 
-    await context.test('search pages stay noindex/no-store and distinguish input, missing-page and infrastructure failures', async () => {
+    await context.test('search pages stay noindex, edge-cache briefly, and distinguish input, missing-page and infrastructure failures', async () => {
       const empty = await loadSearchPage(db, new URL('https://example.test/search/'));
-      assert.equal(empty.status, 200); assert.equal(empty.noindex, true); assert.equal(empty.cacheControl, 'no-store');
+      assert.equal(empty.status, 200); assert.equal(empty.noindex, true);
+      assert.equal(empty.cacheControl, 'public, s-maxage=600, stale-while-revalidate=604800');
       const valid = await loadSearchPage(db, new URL('https://example.test/search/?q=Sample&type=movie&rating=&sort='));
       assert.equal(valid.status, 200); assert.equal(valid.filters.sort, undefined); assert.equal(valid.filters.minRating, undefined);
       assert.equal(valid.catalogue.total, 2);

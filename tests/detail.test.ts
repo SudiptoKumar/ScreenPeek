@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { launchCountry, loadTitlePage, parseJsonArray } from '../src/lib/detail.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 test('detail queries use actual local D1, honour catalogue visibility and read external scores only when enabled', { timeout: 15_000 }, async context => {
   const state = await mkdtemp(resolve(tmpdir(), 'screenpeek-detail-'));
@@ -53,10 +54,12 @@ test('detail queries use actual local D1, honour catalogue visibility and read e
       assert.equal((await loadTitlePage(db, movieSlug, 'movie')).external, null);
       assert.equal(statements.some(sql => /\bratings_ext\b/.test(sql)), false);
       await local.db.query("UPDATE config SET value='1' WHERE key='ratings_external'");
+      bumpReadMemoGeneration();
       statements.length = 0;
       assert.deepEqual((await loadTitlePage(db, movieSlug, 'movie')).external, { imdb: 8.1, rt: 90, metacritic: 82, fetched_at: '2026-11-09T00:00:00Z' });
       assert.equal(statements.filter(sql => /\bratings_ext\b/.test(sql)).length, 1);
       await local.db.query("UPDATE config SET value='0' WHERE key='ratings_external'");
+      bumpReadMemoGeneration();
       statements.length = 0;
       assert.equal((await loadTitlePage(db, movieSlug, 'movie')).external, null);
       assert.equal(statements.some(sql => /\bratings_ext\b/.test(sql)), false);
@@ -126,6 +129,7 @@ test('detail queries use actual local D1, honour catalogue visibility and read e
         { sql: 'UPDATE titles SET hidden=1 WHERE id=-10005' },
         { sql: 'UPDATE titles SET similar_ids=? WHERE id=-10002', params: ['[-10002,-10003,-10004,-10005,-10032,"bad",null]'] },
       ]);
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
       const gated = await loadTitlePage(db, movieSlug, 'movie');
       assert.equal(gated.sample, false); assert.equal(gated.status, 200); assert.equal(gated.noindex, false);
       assert.equal(gated.cacheControl, 'public, s-maxage=86400, stale-while-revalidate=604800');

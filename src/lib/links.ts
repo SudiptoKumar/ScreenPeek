@@ -18,7 +18,14 @@ export async function readLink(kv: KVNamespace, db: D1Database, slug: string): P
     const value = await kv.get<ManagedLink>(`link:${slug}`, 'json');
     if (value) return typeof value === 'object' && value.slug === slug ? value : null;
   } catch { /* Read-only fallback to the authoritative database. */ }
-  return db.prepare('SELECT slug,name,destination,type,enabled,rules,starts_at,ends_at,deleted_at FROM links WHERE slug=?').bind(slug).first<ManagedLink>();
+  const row = await db.prepare('SELECT slug,name,destination,type,enabled,rules,starts_at,ends_at,deleted_at FROM links WHERE slug=?').bind(slug).first<ManagedLink>();
+  // Write-through mirror (2026-12-16), same pattern as ad slots:
+  // links never saved through admin otherwise cost a D1 query on
+  // every render/click. Missing links mirror as a disabled sentinel.
+  try {
+    await kv.put(`link:${slug}`, JSON.stringify(row ?? { slug, name: '', destination: '', type: '', enabled: 0, rules: '{}' }));
+  } catch { /* KV is a mirror; D1 stays source of truth. */ }
+  return row;
 }
 export const providerLinkSlug = (id: number) => id < 0 ? `prov-sample-${Math.abs(id)}` : `prov-${id}`;
 

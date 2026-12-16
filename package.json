@@ -26,7 +26,7 @@
     "test:sync-integration": "node scripts/tool.mjs node --test tests/d1.test.ts tests/persist.test.ts tests/sync-log.test.ts tests/notify.test.ts tests/local-bindings.test.ts tests/sync-engine.test.ts tests/seed-migrations.test.ts",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test:browser": "node scripts/tool.mjs playwright test",
-    "test:catalogue": "node scripts/tool.mjs node --test tests/catalogue.test.ts tests/detail.test.ts tests/seasons.test.ts tests/people.test.ts tests/hubs.test.ts tests/trailer.test.ts tests/search.test.ts tests/watch.test.ts",
+    "test:catalogue": "node scripts/tool.mjs node --test tests/catalogue.test.ts tests/detail.test.ts tests/seasons.test.ts tests/people.test.ts tests/hubs.test.ts tests/trailer.test.ts tests/search.test.ts tests/watch.test.ts tests/cache-throttle.test.ts tests/route-policy.test.ts",
     "test:redirects": "node scripts/tool.mjs node --test tests/redirects.test.ts",
     "test:ads": "node scripts/tool.mjs node --test tests/ads.test.ts tests/telegram-money.test.ts",
     "test:admin": "node scripts/tool.mjs node --test tests/admin.test.ts tests/admin-v2.test.ts tests/universal.test.ts tests/restore.test.ts tests/health.test.ts tests/metadata.test.ts tests/tools.test.ts",

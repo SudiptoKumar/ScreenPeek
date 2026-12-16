@@ -127,11 +127,23 @@ export function parseTrackingConfig(rows: Record<string, string>): TrackingConfi
 }
 
 /** Read every tracking_* config row and parse it. One indexed query. */
+// Memoized per isolate for 60s (2026-12-16 deep trim): this ran on
+// every beacon/click, reading ~40 config rows each time. Owner switch
+// changes may lag up to a minute per isolate; the /go/ hot path reads
+// its switches from KV directly and stays instant.
+const trackingConfigMemo = new WeakMap<D1Database, { at: number; value: Promise<TrackingConfig> }>();
 export async function readTrackingConfig(db: D1Database): Promise<TrackingConfig> {
-  const result = await db.prepare("SELECT key, value FROM config WHERE key LIKE 'tracking_%'").all<{ key: string; value: string }>();
-  const rows: Record<string, string> = {};
-  for (const row of result.results || []) rows[row.key] = row.value;
-  return parseTrackingConfig(rows);
+  const hit = trackingConfigMemo.get(db);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  const value = (async () => {
+    const result = await db.prepare("SELECT key, value FROM config WHERE key LIKE 'tracking_%'").all<{ key: string; value: string }>();
+    const rows: Record<string, string> = {};
+    for (const row of result.results || []) rows[row.key] = row.value;
+    return parseTrackingConfig(rows);
+  })();
+  trackingConfigMemo.set(db, { at: Date.now(), value });
+  value.catch(() => { if (trackingConfigMemo.get(db)?.value === value) trackingConfigMemo.delete(db); });
+  return value;
 }
 
 /** One config value, KV mirror first (the admin save path mirrors every

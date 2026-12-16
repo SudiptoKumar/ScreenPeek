@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { creditLabel, loadPersonPage } from '../src/lib/people.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 test('people and filmography queries use actual D1 with role grouping, type-safe joins and public visibility', { timeout: 15_000 }, async context => {
   const state = await mkdtemp(resolve(tmpdir(), 'screenpeek-people-'));
@@ -86,6 +87,7 @@ test('people and filmography queries use actual D1 with role grouping, type-safe
         { sql: "DELETE FROM config WHERE key IN ('dev:sample_data','dev:fixture_import')" },
         { sql: 'UPDATE titles SET quality_gate=1 WHERE id IN (-10001,-10002,-10028,-10029,-10030)' },
       ]);
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
       const live = await loadPersonPage(db, 'sample-filmography-person');
       assert.equal(live.status, 200); assert.equal(live.sample, false); assert.equal(live.noindex, false);
       assert.equal(live.total, 2);

@@ -89,7 +89,7 @@ test('native D1 snapshot and assets-first Worker serve only chosen gated titles 
   } finally { await snapshot.dispose(); await worker.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('long-tail Cache API stores public HTML and bypasses private, filtered and non-GET requests', async () => {
+test('long-tail Cache API stores public HTML (filtered included since 2026-12-16) and bypasses private and non-GET requests', async () => {
   const entries = new Map<string, Response>(); let calls = 0;
   const cache = { async match(key: Request) { return entries.get(key.url)?.clone(); }, async put(key: Request, response: Response) { entries.set(key.url, response); } } as unknown as Cache;
   const render = async (control = 'public, s-maxage=86400') => { calls++; return new Response('catalogue', { headers: { 'Content-Type': 'text/html', 'Cache-Control': control } }); };
@@ -99,9 +99,12 @@ test('long-tail Cache API stores public HTML and bypasses private, filtered and 
   assert.match(hit.headers.get('Cache-Control')!, /^public, s-maxage=86400/);
   assert.equal(calls, 1); assert.equal(entries.size, 1);
   await cachedCatalogue(new Request('https://site.test/movie/private/'), cache, () => render('private, no-store'));
+  // Filtered listings are cacheable under a normalized key; a repeat
+  // hit (tracking params dropped) does not re-render.
   await cachedCatalogue(new Request('https://site.test/movies/filter/?genre=drama'), cache, render);
+  await cachedCatalogue(new Request('https://site.test/movies/filter/?genre=drama&utm_source=bot'), cache, render);
   await cachedCatalogue(new Request('https://site.test/movie/title/', { method: 'POST' }), cache, render);
-  assert.equal(calls, 4); assert.equal(entries.size, 1);
+  assert.equal(calls, 4); assert.equal(entries.size, 2);
 });
 
 test('maintenance inventory can deploy an empty static tier without starting a render Worker', async () => {

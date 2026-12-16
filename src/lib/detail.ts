@@ -1,5 +1,5 @@
 import type { TitleCard } from './catalogue.ts';
-import { sampleMode } from './catalogue.ts';
+import { readMemoGen, sampleMode } from './catalogue.ts';
 
 export interface TitleDetail extends TitleCard {
   overview: string | null; original_title: string | null; runtime_min: number | null;
@@ -23,6 +23,20 @@ export const parseJsonArray = <T = unknown>(value: string | null | undefined): T
   try { const data: unknown = JSON.parse(value || '[]'); return Array.isArray(data) ? data as T[] : []; } catch { return []; }
 };
 export const launchCountry = (value: string | undefined | null) => ['US', 'GB', 'CA', 'AU'].includes(value || '') ? value! : 'US';
+
+
+// Owner flag, read on every detail render before; memoize 5 minutes
+// per isolate (2026-12-16 deep trim).
+const ratingsFlagMemo = new WeakMap<D1Database, { at: number; gen: number; value: Promise<boolean> }>();
+function ratingsExternalEnabled(db: D1Database): Promise<boolean> {
+  const hit = ratingsFlagMemo.get(db);
+  if (hit && hit.gen === readMemoGen() && Date.now() - hit.at < 300_000) return hit.value;
+  const value = (async () =>
+    (await db.prepare("SELECT value FROM config WHERE key='ratings_external'").first<{ value: string }>())?.value === '1')();
+  ratingsFlagMemo.set(db, { at: Date.now(), gen: readMemoGen(), value });
+  value.catch(() => { if (ratingsFlagMemo.get(db)?.value === value) ratingsFlagMemo.delete(db); });
+  return value;
+}
 
 export async function loadTitlePage(db: D1Database, slug: string, type: 'movie' | 'tv', country = 'US') {
   let sample = false, failed = false;
@@ -48,8 +62,7 @@ export async function loadTitlePage(db: D1Database, slug: string, type: 'movie' 
       const ids = parseJsonArray<number>(title.similar_ids).filter(id => Number.isSafeInteger(id) && id !== title!.id).slice(0, 12);
       if (ids.length) similar = (await db.prepare(`SELECT id,type,slug,title,year,poster_r2,poster_color,vote_average,vote_count,runtime_min,views,updated_at,release_date FROM titles
         WHERE type=? AND id IN (${ids.map(() => '?').join(',')}) AND hidden=0 AND deleted=0 AND deleted_at IS NULL ${sample ? '' : 'AND quality_gate=1'} ORDER BY popularity DESC LIMIT 12`).bind(type, ...ids).all<TitleCard>()).results;
-      const flag = await db.prepare("SELECT value FROM config WHERE key='ratings_external'").first<{ value: string }>();
-      if (flag?.value === '1') external = await db.prepare('SELECT imdb,rt,metacritic,fetched_at FROM ratings_ext WHERE title_id=? AND title_type=?').bind(title.id, type).first<ExternalRatings>();
+      if (await ratingsExternalEnabled(db)) external = await db.prepare('SELECT imdb,rt,metacritic,fetched_at FROM ratings_ext WHERE title_id=? AND title_type=?').bind(title.id, type).first<ExternalRatings>();
     }
   } catch { failed = true; }
   const status = failed ? 503 : !title ? 404 : title.deleted ? 410 : title.hidden || title.deleted_at ? 404 : 200;

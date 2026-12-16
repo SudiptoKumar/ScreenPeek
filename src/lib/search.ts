@@ -1,4 +1,4 @@
-import { listFilterOptions, parseListFilters, sampleMode } from './catalogue.ts';
+import { listFilterOptions, parseListFilters, readMemoGen, sampleMode } from './catalogue.ts';
 import type { CataloguePage, ListFilters, TitleCard } from './catalogue.ts';
 
 export function searchText(value: string) {
@@ -8,6 +8,24 @@ export function searchText(value: string) {
 export function matchQuery(value: string) {
   const terms = searchText(value).match(/[\p{L}\p{N}]+/gu)?.slice(0, 8) || [];
   return terms.map(term => `"${term}"*`).join(' AND ');
+}
+
+
+// Search totals scan every FTS match; memoize per query+filters for
+// 10 minutes (2026-12-16 deep trim). Exact count, may lag sync briefly.
+const searchCountMemo = new WeakMap<D1Database, Map<string, { at: number; gen: number; value: Promise<number> }>>();
+async function searchCount(db: D1Database, from: string, values: Array<string | number>): Promise<number> {
+  let memo = searchCountMemo.get(db);
+  if (!memo) { memo = new Map(); searchCountMemo.set(db, memo); }
+  const key = from + '|' + JSON.stringify(values);
+  const hit = memo.get(key);
+  if (hit && hit.gen === readMemoGen() && Date.now() - hit.at < 600_000) return hit.value;
+  if (memo.size >= 500) memo.clear();
+  const value = (async () =>
+    (await db.prepare(`SELECT COUNT(*) AS total ${from}`).bind(...values).first<{ total: number }>())?.total || 0)();
+  memo.set(key, { at: Date.now(), gen: readMemoGen(), value });
+  value.catch(() => { if (memo.get(key)?.value === value) memo.delete(key); });
+  return value;
 }
 
 export async function searchTitles(db: D1Database, query: string, options: {
@@ -26,7 +44,7 @@ export async function searchTitles(db: D1Database, query: string, options: {
   if (filters.year !== undefined) { clauses.push('t.year=?'); values.push(filters.year); }
   if (filters.minRating !== undefined) { clauses.push('t.vote_average>=?'); values.push(filters.minRating); }
   const from = `FROM titles_fts JOIN titles t ON t.slug=titles_fts.slug AND t.type=titles_fts.type WHERE ${clauses.join(' AND ')}`;
-  const total = options.suggestions ? 0 : (await db.prepare(`SELECT COUNT(*) AS total ${from}`).bind(...values).first<{ total: number }>())?.total || 0;
+  const total = options.suggestions ? 0 : await searchCount(db, from, values);
   const pages = Math.max(1, Math.ceil(total / 24));
   if (!options.suggestions && page > pages) return { titles: [], total, page, pages };
   const orders = { popular: 't.popularity DESC', newest: 't.added_at DESC', rating: 't.vote_average DESC,t.vote_count DESC', release: 't.release_date DESC' };
@@ -51,6 +69,9 @@ export async function loadSearchPage(db: D1Database, url: URL) {
     if (!invalid) catalogue = await searchTitles(db, query, { filters, includeUngated: sample });
   } catch { failed = true; }
   const status = failed ? 503 : invalid ? 400 : catalogue.page > catalogue.pages ? 404 : 200;
-  return { query, filters, options, catalogue, sample, failed, invalid, status, noindex: true, cacheControl: 'no-store' };
+  return { query, filters, options, catalogue, sample, failed, invalid, status, noindex: true,
+    // Search results are identical for every visitor; edge-cache them
+    // briefly instead of re-running FTS per bot hit (2026-12-16).
+    cacheControl: sample || status !== 200 ? 'no-store' : 'public, s-maxage=600, stale-while-revalidate=604800' };
 }
 export type SearchPageData = Awaited<ReturnType<typeof loadSearchPage>>;

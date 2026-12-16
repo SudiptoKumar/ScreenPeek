@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { homeTitles, listFilterOptions, listTitles, parseListFilters, sampleMode, titleUrl } from '../src/lib/catalogue.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 import { mediaUrl } from '../src/lib/media.ts';
 
 test('public catalogue queries use actual D1: pagination, filters, visibility, sample mode and homepage card cap', { timeout: 15_000 }, async () => {
@@ -30,12 +31,14 @@ test('public catalogue queries use actual D1: pagination, filters, visibility, s
     assert.equal((await listTitles(db, { type: 'movie', year: 2025, includeUngated: true })).total, 5);
     assert.equal((await listTitles(db, { minRating: 8, includeUngated: true })).total, 0);
     await local.db.batch([{ sql: 'UPDATE titles SET vote_average=8.2 WHERE id=-10001' }]);
+    bumpReadMemoGeneration();
     assert.equal((await listTitles(db, { minRating: 8, includeUngated: true })).total, 1);
     await local.db.batch([
       { sql: 'UPDATE titles SET hidden=1 WHERE id=-10001' },
       { sql: 'UPDATE titles SET deleted=1 WHERE id=-10002' },
       { sql: "UPDATE titles SET deleted_at='2026-11-09T00:00:00Z' WHERE id=-10003" },
     ]);
+    bumpReadMemoGeneration();
     assert.equal((await listTitles(db, { type: 'movie', includeUngated: true })).total, 27);
     const home = await homeTitles(db, true);
     assert.ok(home.trending.length + home.movies.length + home.series.length + home.upcoming.length <= 24);

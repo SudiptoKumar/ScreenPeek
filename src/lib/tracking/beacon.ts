@@ -56,6 +56,16 @@ export interface BeaconOutcome { status: number; setCookies: string[] }
 
 const NO_STORE: BeaconOutcome = { status: 204, setCookies: [] };
 
+
+const beaconRate = new Map<string, number>();
+function beaconRateLimited(ip: string, minute: string): boolean {
+  const key = `${ip}:${minute}`;
+  if (beaconRate.size > 5000) beaconRate.clear();
+  const hits = (beaconRate.get(key) || 0) + 1;
+  beaconRate.set(key, hits);
+  return hits > 60;
+}
+
 export async function ingestBeacon(env: { DB: D1Database; CONFIG: KVNamespace }, request: Request): Promise<BeaconOutcome> {
   const cfg: TrackingConfig = await readTrackingConfig(env.DB);
   if (!cfg.enabled) return { status: 404, setCookies: [] };
@@ -74,12 +84,12 @@ export async function ingestBeacon(env: { DB: D1Database; CONFIG: KVNamespace },
   const day = nowSql.slice(0, 10);
 
   // Per-IP soft rate cap (docs/01): bursts beyond 60/minute are dropped.
-  const rlKey = `sp_rl:${info.ip || 'unknown'}:${nowSql.slice(0, 16)}`;
-  try {
-    const hits = Number(await env.CONFIG.get(rlKey)) || 0;
-    if (hits > 60) return { status: 204, setCookies: identity.setCookies };
-    await env.CONFIG.put(rlKey, String(hits + 1), { expirationTtl: 120 });
-  } catch { /* rate limiting is best-effort */ }
+  // In-isolate counter (2026-12-16): the KV version paid a get+put per
+  // event, and KV writes are scarcer than D1 reads on the free plan.
+  // Approximate per datacenter/isolate — enough for a burst brake.
+  if (beaconRateLimited(info.ip || 'unknown', nowSql.slice(0, 16))) {
+    return { status: 204, setCookies: identity.setCookies };
+  }
 
   const engine = new QuotaEngine(env.CONFIG, async degraded => {
     try {
@@ -87,13 +97,18 @@ export async function ingestBeacon(env: { DB: D1Database; CONFIG: KVNamespace },
       await env.CONFIG.put('config:tracking_degraded', degraded ? '1' : '0');
     } catch { /* best-effort */ }
   });
-  const quota = await engine.decide({ kind: 'event', country: info.country }, cfg, now);
-  if (quota.decision === 'skip') return { status: 204, setCookies: identity.setCookies };
-
   const s = event.strings, n = event.numbers;
   const payload = { ...s, ...n, media_devices: event.mediaDevices, type: event.type };
   const uaRaw = (request.headers.get('User-Agent') || '').slice(0, 512);
   const ua = parseUserAgent(uaRaw);
+  // Known bot UAs (2026-12-16 deep trim): their beacon events are
+  // scraper noise and each stored event costs up to 3 D1 row writes
+  // plus quota. Real-visitor data is untouched, and /go/ click capture
+  // still records bot flags for quality analysis.
+  if (ua.isBotUa) return { status: 204, setCookies: identity.setCookies };
+
+  const quota = await engine.decide({ kind: 'event', country: info.country }, cfg, now);
+  if (quota.decision === 'skip') return { status: 204, setCookies: identity.setCookies };
   const sessionId = identity.sessionId;
   const statements: D1PreparedStatement[] = [];
   statements.push(env.DB.prepare(
@@ -118,15 +133,17 @@ export async function ingestBeacon(env: { DB: D1Database; CONFIG: KVNamespace },
          ua_raw=CASE WHEN excluded.ua_raw<>'' THEN excluded.ua_raw ELSE tr_sessions.ua_raw END`,
       ).bind(sessionId, identity.visitorId, nowSql, nowSql, s.page_url || '', s.page_url || '',
         ua.deviceType, info.country.toUpperCase(), ua.browser, ua.os, n.screen_w, n.screen_h, s.browser_timezone || '', uaRaw));
-      // Page aggregate: pageviews always; unique session counted when this
-      // session has no earlier stored pageview for the same page today.
-      const earlier = await env.DB.prepare(
-        "SELECT COUNT(*) AS count FROM tr_events WHERE session_id=? AND page_url=? AND event_type='pageview' AND date(ts_received)=?",
-      ).bind(sessionId, s.page_url || '', day).first<{ count: number }>();
-      statements.push(env.DB.prepare(
-        `INSERT INTO tr_page_daily(day,page_type,page_url,pageviews,unique_sessions) VALUES(?,?,?,?,?)
+      // Page aggregate: pageviews always; unique session counted when
+      // this session has no earlier stored pageview for the same page
+      // today. The upsert is unshifted ahead of the tr_events insert
+      // below so its NOT EXISTS sees only earlier pageviews — same
+      // result as the old separate COUNT query, one query cheaper.
+      statements.unshift(env.DB.prepare(
+        `INSERT INTO tr_page_daily(day,page_type,page_url,pageviews,unique_sessions)
+         SELECT ?,?,?,1,CASE WHEN EXISTS(SELECT 1 FROM tr_events
+           WHERE session_id=? AND page_url=? AND event_type='pageview' AND date(ts_received)=?) THEN 0 ELSE 1 END
          ON CONFLICT(day,page_type,page_url) DO UPDATE SET pageviews=pageviews+1, unique_sessions=unique_sessions+excluded.unique_sessions`,
-      ).bind(day, s.page_type || '', s.page_url || '', 1, earlier && earlier.count > 0 ? 0 : 1));
+      ).bind(day, s.page_type || '', s.page_url || '', sessionId, s.page_url || '', day));
     } else if (event.type === 'scroll') {
       statements.push(env.DB.prepare(
         'UPDATE tr_sessions SET max_scroll_pct=MAX(max_scroll_pct,?), last_seen_at=? WHERE session_id=?',

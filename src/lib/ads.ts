@@ -83,7 +83,16 @@ export function createAdResolver(env: AdEnvironment, authenticatedTest = false) 
                 return slot.page_type === page && slot.placement === placement ? slot : null;
               }
             } catch { /* Read-only fallback when KV is unavailable. */ }
-            return env.DB.prepare('SELECT page_type,placement,code,enabled,starts_at,ends_at,test_mode,deleted_at FROM ad_slots WHERE page_type=? AND placement=?').bind(page, placement).first<AdRecord>();
+            const row = await env.DB.prepare('SELECT page_type,placement,code,enabled,starts_at,ends_at,test_mode,deleted_at FROM ad_slots WHERE page_type=? AND placement=?').bind(page, placement).first<AdRecord>();
+            // Write-through mirror (2026-12-16): slots never saved
+            // through admin were absent from KV, so every render paid
+            // one D1 query per placement. Admin saves already mirror
+            // to KV; caching the D1 row (or a disabled sentinel for a
+            // missing slot) keeps the same trust model.
+            try {
+              await env.CONFIG.put(key, JSON.stringify(row ?? { page_type: page, placement, code: '', enabled: 0 }));
+            } catch { /* KV is a mirror; D1 stays source of truth. */ }
+            return row;
           })();
           slots.set(key, result);
         }

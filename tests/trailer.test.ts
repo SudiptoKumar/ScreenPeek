@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { applyLocalSql, localBindings, applyLocalMigrations } from '../sync/local.ts';
 import { createSeedSql } from '../db/seed.mjs';
 import { loadTrailerPage, validTrailerKey } from '../src/lib/trailer.ts';
+import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
 
 const movieKey = 'SampleKey_1';
 const tvKey = 'TVSample-_1';
@@ -47,6 +48,7 @@ test('trailer data uses actual D1 metadata and inherits catalogue status without
         { sql: "DELETE FROM config WHERE key IN ('dev:sample_data','dev:fixture_import')" },
         { sql: 'UPDATE titles SET quality_gate=1,trailer_key=NULL WHERE id=-10002' },
       ]);
+      bumpReadMemoGeneration(); // fixture flags changed; drop read memos
       const missing = await loadTrailerPage(db, movieSlug);
       assert.equal(missing.status, 200); assert.equal(missing.sample, false); assert.equal(missing.key, null);
       assert.equal(missing.noindex, true);
