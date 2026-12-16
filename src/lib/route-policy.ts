@@ -27,14 +27,13 @@ async function redirectTable(db: D1Database): Promise<Map<string, RedirectRow> |
       `SELECT from_path,to_target,type FROM redirects WHERE deleted_at IS NULL LIMIT ${REDIRECT_MEMO_CAP + 1}`,
     ).all<RedirectRow>()).results;
     if (rows.length > REDIRECT_MEMO_CAP) return null;
-    const map = new Map(rows.map(row => [row.from_path, row]));
-    // Never memoize an empty table: the query reads ~0 rows, and the
-    // first redirect an admin creates must take effect immediately.
-    if (map.size === 0 && redirectMemo.get(db)?.value === value) redirectMemo.delete(db);
-    return map;
+    return new Map(rows.map(row => [row.from_path, row]));
   })();
   redirectMemo.set(db, { at: Date.now(), value });
   value.catch(() => { if (redirectMemo.get(db)?.value === value) redirectMemo.delete(db); });
+  // Never memoize an empty table: the query reads ~0 rows, and the
+  // first redirect an admin creates must take effect immediately.
+  void value.then(map => { if (map && map.size === 0 && redirectMemo.get(db)?.value === value) redirectMemo.delete(db); }).catch(() => {});
   return value;
 }
 
