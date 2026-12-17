@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cachedCatalogue, catalogueCacheKey, matchFreshCatalogue } from '../src/lib/catalogue-cache.ts';
-import { isExemptCrawler, throttleMiss } from '../src/lib/throttle.ts';
+import { isExemptCrawler, isLoopbackIp, throttleMiss } from '../src/lib/throttle.ts';
 
 const fakeCache = () => {
   const entries = new Map<string, Response>();
@@ -102,6 +102,17 @@ test('throttle counts misses per IP, exempts crawlers, fails open', async () => 
   for (let i = 0; i < 5; i++) assert.equal(await throttleMiss(google, cache, at, 3), false);
   assert.equal(await throttleMiss(new Request('https://site.test/movie/x/'), cache, at, 3), false);
   assert.equal(await throttleMiss(bot(), undefined, at, 3), false);
+  // Loopback is exempt: wrangler dev injects CF-Connecting-IP: 127.0.0.1,
+  // so the publish freeze must never throttle itself (2026-12-17 429).
+  for (const ip of ['127.0.0.1', '127.0.1.5', '::1']) {
+    const local = () => new Request('https://site.test/movie/x/', {
+      headers: { 'CF-Connecting-IP': ip, 'User-Agent': 'node' },
+    });
+    for (let i = 0; i < 5; i++) assert.equal(await throttleMiss(local(), cache, at, 3), false);
+    assert.equal(isLoopbackIp(ip), true);
+  }
+  assert.equal(isLoopbackIp('203.0.113.9'), false);
+  assert.equal(isLoopbackIp('128.0.0.1'), false);
   assert.equal(isExemptCrawler('bingbot/2.0'), true);
   assert.equal(isExemptCrawler('Mozilla/5.0 Chrome/140'), false);
 });

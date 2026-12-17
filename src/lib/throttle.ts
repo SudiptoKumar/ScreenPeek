@@ -18,12 +18,22 @@
 // Cache API counters are per-datacenter and racy under concurrency, so
 // this is an approximate brake, not an exact quota — that is enough to
 // stop a single IP from burning the daily read budget.
+//
+// Loopback IPs are exempt: real visitors via Cloudflare never present
+// a loopback CF-Connecting-IP, but local tooling does — wrangler dev
+// injects CF-Connecting-IP: 127.0.0.1, so the publish freeze rendering
+// hundreds of static pages through a local worker throttled itself
+// (HTTP 429, publish run 49952014667, 2026-12-17).
 
 export const THROTTLE_MISS_LIMIT_PER_MINUTE = 60;
 
 const CRAWLER_PATTERN = /googlebot|bingbot|duckduckbot|yandexbot|baiduspider|slurp|applebot|facebookexternalhit|telegrambot|twitterbot|whatsapp|linkedinbot|pinterest|semrushbot|ahrefsbot/i;
 
 export const isExemptCrawler = (userAgent: string) => CRAWLER_PATTERN.test(userAgent || '');
+
+/** Loopback (127.0.0.0/8, ::1) — local tooling only, never throttled. */
+export const isLoopbackIp = (ip: string) =>
+  ip === '::1' || ip === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ip);
 
 /** Client IP from Cloudflare headers; '' when unknown (never throttled). */
 export function clientIp(request: Request): string {
@@ -36,8 +46,8 @@ const counterKey = (ip: string, minute: string) =>
 /**
  * Record one expensive cache-miss render for this IP and report whether
  * the IP is now over the limit. Call only on cache misses for SSR/API
- * paths. Returns false (allow) for crawlers, unknown IPs, and on any
- * limiter error.
+ * paths. Returns false (allow) for crawlers, unknown/loopback IPs, and
+ * on any limiter error.
  */
 export async function throttleMiss(
   request: Request,
@@ -47,7 +57,7 @@ export async function throttleMiss(
 ): Promise<boolean> {
   if (!cache) return false;
   const ip = clientIp(request);
-  if (!ip || isExemptCrawler(request.headers.get('User-Agent') || '')) return false;
+  if (!ip || isLoopbackIp(ip) || isExemptCrawler(request.headers.get('User-Agent') || '')) return false;
   const minute = now.toISOString().slice(0, 16);
   const key = counterKey(ip, minute);
   try {
