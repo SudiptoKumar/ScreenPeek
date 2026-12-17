@@ -131,6 +131,34 @@ test('actual local D1 persists atomically, preserves edits and prevents deleted/
   }
 });
 
+test('FTS MATCH delete removes exactly the stored slug row, prefix-similar slugs survive', { timeout: 60_000 }, async () => {
+  await mkdir('.cache', { recursive: true });
+  const state = await mkdtemp(resolve('.cache/persist-fts-'));
+  const bindings = await localBindings(state);
+  const { db } = bindings;
+  try {
+    await applyLocalSql(bindings.database, await readFile('db/schema.sql', 'utf8'));
+    await applyLocalSql(bindings.database, await readFile('db/migrations/001-sync-metadata.sql', 'utf8'));
+    const first = transform(source(7101));
+    const second = transform(source(7102, { title: 'Reliable Source Returns' }));
+    await persistTitle(db, first, media, { ftsSlug: first.title.slug });
+    await persistTitle(db, second, media, { ftsSlug: second.title.slug });
+    assert.equal((await db.query('SELECT count(*) AS count FROM titles_fts'))[0].count, 2);
+    // Re-persist the first title with new title text through the MATCH path:
+    // its FTS row is replaced, the similar slug's row is untouched.
+    const renamed = transform(source(7101, { title: 'Completely Different Name' }), later);
+    await persistTitle(db, renamed, media, { ftsSlug: first.title.slug });
+    assert.equal((await db.query('SELECT count(*) AS count FROM titles_fts'))[0].count, 2);
+    assert.equal((await db.query("SELECT count(*) AS count FROM titles_fts WHERE titles_fts MATCH 'title:Completely'"))[0].count, 1);
+    assert.equal((await db.query("SELECT count(*) AS count FROM titles_fts WHERE titles_fts MATCH 'title:Reliable'"))[0].count, 1, 'only the second title keeps the old text');
+    assert.deepEqual(await db.query('SELECT slug FROM titles_fts ORDER BY slug'),
+      [{ slug: first.title.slug }, { slug: second.title.slug }]);
+  } finally {
+    await bindings.dispose();
+    await rm(state, { recursive: true, force: true });
+  }
+});
+
 test('titles with an empty overview are stored hidden and are not unhidden by a later sync', { timeout: 60_000 }, async () => {
   await mkdir('.cache', { recursive: true });
   const state = await mkdtemp(resolve('.cache/persist-hidden-'));

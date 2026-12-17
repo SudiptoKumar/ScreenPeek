@@ -10,7 +10,7 @@ export async function persistTitle(
   db: SqlClient,
   data: TransformedTitle,
   media: { poster: string | null; backdrop: string | null; gallery: string[]; posterColor?: string | null },
-  options: { popularityGate?: number } = {},
+  options: { popularityGate?: number; ftsSlug?: string } = {},
 ) {
   const threshold = options.popularityGate ?? 10;
   if (!Number.isFinite(threshold) || threshold < 0) throw new Error('Popularity gate must be non-negative');
@@ -112,10 +112,18 @@ export async function persistTitle(
   statements.push({
     sql: `UPDATE titles SET quality_gate=CASE WHEN poster_r2 IS NOT NULL AND length(trim(poster_r2))>0 THEN 1 ELSE 0 END WHERE id=? AND type=? AND ${guard()}`,
     params: [id, type, id, type],
-  }, {
-    sql: `DELETE FROM titles_fts WHERE slug=(SELECT slug FROM titles WHERE id=? AND type=?) AND ${guard()}`,
-    params: [id, type, id, type],
-  }, {
+  });
+  // FTS delete by slug alone full-scans titles_fts (~9.5k rows read per
+  // persisted title; measured 2026-12-17 as the dominant sync read cost,
+  // ~332k of one cycle's 540k). When the caller knows the stored slug,
+  // narrow with an FTS MATCH phrase on the slug column and keep the exact
+  // slug filter, so the deleted row set is identical at index cost.
+  // Slugs are [a-z0-9-] by construction; anything else falls back to the
+  // legacy scan delete.
+  const ftsSlug = options.ftsSlug;
+  statements.push(ftsSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(ftsSlug)
+    ? { sql: `DELETE FROM titles_fts WHERE titles_fts MATCH ? AND slug=? AND ${guard()}`, params: [`slug:"${ftsSlug.split('-').join(' ')}"`, ftsSlug, id, type] }
+    : { sql: `DELETE FROM titles_fts WHERE slug=(SELECT slug FROM titles WHERE id=? AND type=?) AND ${guard()}`, params: [id, type, id, type] }, {
     sql: `INSERT INTO titles_fts(title,slug,year,type) SELECT title,slug,year,type FROM titles WHERE id=? AND type=? AND ${guard()}`,
     params: [id, type, id, type],
   });

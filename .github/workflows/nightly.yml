@@ -2,10 +2,14 @@ name: Daily sync
 
 on:
   schedule:
-    # Four times a day while the deferred backlog drains; revisit once
-    # the queue is empty (a single daily run then suffices).
-    - cron: '30 2,5,8,11,14,17,20,23 * * *'
-    - cron: '15 0,3,6,9,12,15,18,21 * * *'
+    # Four runs a day (owner-approved 2026-12-17 read trim): one measured
+    # cycle read 540,045 D1 rows, so the old 16 slots projected 8.64M
+    # reads/day against the 5M account limit before publish/traffic.
+    # UTC 00:17/06:17/12:17/18:17 = Dhaka 06:17/12:17/18:17/00:17: first
+    # run just after the 06:00 Dhaka quota reset and before the 07:07
+    # publish, evening run before the 19:07 publish, all four inside one
+    # UTC quota day for the 95,000 write governor.
+    - cron: '17 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
       ids:

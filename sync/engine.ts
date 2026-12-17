@@ -49,7 +49,10 @@ export async function runSync(options: {
   try {
     if (!Number.isInteger(budget) || budget < 1 || !Number.isFinite(duration) || duration <= 0) throw new Error('Invalid sync resource budget');
     logId = await startSyncLog(db, summary.startedAt, summary.source);
-    const config = Object.fromEntries((await db.query<{ key: string; value: string }>('SELECT key,value FROM config')).map(row => [row.key, row.value]));
+    // Read only the config keys sync uses (PK lookups), not the whole table.
+    const config = Object.fromEntries((await db.query<{ key: string; value: string }>(
+      "SELECT key,value FROM config WHERE key IN ('sync_popularity_gate','sync_write_day','sync_movie_goal','sync_movie_cap','sync_series_goal','sync_series_cap','sync_max_titles','site_name')",
+    )).map(row => [row.key, row.value]));
     const threshold = Number(config.sync_popularity_gate || 10);
     const existing = new Map((await db.query<TitleState>('SELECT id,type,slug,updated_at,locked_fields,hidden,deleted,deleted_at,poster_r2,poster_color,backdrop_r2,gallery_r2 FROM titles')).map(row => [titleKey(row.type, row.id), row]));
     // People are loaded lazily below, only for ids this run can touch.
@@ -78,6 +81,11 @@ export async function runSync(options: {
       } catch { warn('An invalid queued candidate was ignored.'); }
     }
     const manual = Boolean(options.targets || options.personIds);
+    // Per-phase D1 rows-read checkpoints (2026-12-17 read trim): the next
+    // real cycle's log shows exactly what loads vs persist vs recount cost,
+    // instead of one total. Logging only; no behaviour change.
+    const rowsReadSoFar = () => (db as { rowsRead?: number }).rowsRead ?? 'n/a';
+    console.info(`Sync reads: after loads rowsRead=${rowsReadSoFar()} existing=${existing.size} blocked=${blocked.size} queued=${queued.length} collected=${collected.titles.length}.`);
     // Daily write governor: D1's free plan allows 100,000 written rows a
     // day (UTC) across the whole system (sync, money checker, panel).
     // Scheduled runs share a soft ceiling of 95,000 (owner, 2026-11-14:
@@ -304,7 +312,7 @@ export async function runSync(options: {
           try { colour = await posterColour(client, images, poster.keys['185'], locks.includes('poster_r2') ? null : data.images.poster); } catch { warn(`${candidate.type}:${candidate.id}: poster colour extraction failed.`); }
         }
         const gallery = backdrop.keys['300'] ? [backdrop.keys['300']] : [];
-        rowsWritten += (await persistTitle(db, data, { poster: poster.keys['185'] || null, backdrop: backdrop.keys['300'] || null, gallery, posterColor: colour }, { popularityGate: threshold })).rowsWritten;
+        rowsWritten += (await persistTitle(db, data, { poster: poster.keys['185'] || null, backdrop: backdrop.keys['300'] || null, gallery, posterColor: colour }, { popularityGate: threshold, ftsSlug: previous?.slug ?? data.title.slug })).rowsWritten;
         const storedTitle = (await db.query<{ id: number; type: 'movie' | 'tv'; title: string; year: number | null; quality_gate: number; updated_at: string; locked_fields: string }>('SELECT id,type,title,year,quality_gate,updated_at,locked_fields FROM titles WHERE id=? AND type=? AND hidden=0 AND deleted=0 AND deleted_at IS NULL', [candidate.id, candidate.type]))[0];
         if (storedTitle?.quality_gate && poster.keys['185'] && !parseArray(storedTitle.locked_fields).includes('og_r2')) {
           try {
@@ -379,6 +387,7 @@ export async function runSync(options: {
         }
       }
     }
+    console.info(`Sync reads: after persist rowsRead=${rowsReadSoFar()} added=${summary.added} updated=${summary.updated}.`);
     await purgeExpiredTrash({query:db.query.bind(db),batch:async statements=>{const result=await db.batch(statements);rowsWritten+=result.rowsWritten;return result;}},clock(),Math.min(1000,Math.max(0,Math.floor((budget-rowsWritten)/10))));
     // Small transactional chunks keep each request within D1 API limits.
     // Candidates already sitting in the queue keep their row untouched —
@@ -410,6 +419,7 @@ export async function runSync(options: {
       { sql: 'DELETE FROM admin_log WHERE id NOT IN (SELECT id FROM admin_log ORDER BY id DESC LIMIT 500)' },
     ]);
     summary.status = summary.errors.length ? 'partial' : 'ok';
+    console.info(`Sync reads: after recount/cleanup rowsRead=${rowsReadSoFar()}.`);
   } catch (error) {
     // Raw upstream errors stay out of the summary (they can carry URLs
     // and tokens); the detail goes to the server log only.
