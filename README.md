@@ -29,9 +29,14 @@ ScreenPeek never streams, hosts, or links to downloads.
 
 <div align="center">
 
-| Desktop | Phone |
-| :---: | :---: |
-| <img src=".github/assets/screenshot-desktop.jpg" alt="ScreenPeek home on desktop with New Arrivals and Top 10 this week" width="640" /> | <img src=".github/assets/screenshot-phone.jpg" alt="ScreenPeek home on a phone with New Arrivals posters" width="220" /> |
+<div align="center">
+<img src=".github/assets/screenshot-desktop.jpg" alt="ScreenPeek home on desktop with New Arrivals and Top 10 this week" width="640" />
+</div>
+
+<div align="center">
+<img src=".github/assets/screenshot-phone.jpg" alt="ScreenPeek home on a phone with New Arrivals posters" width="220" />
+</div>
+
 
 </div>
 
@@ -135,14 +140,13 @@ npm run dev           # dev server → http://localhost:4321
 
 Needs **Node.js 24** (pinned in `.node-version`) — no Cloudflare or TMDb account for local work. While sample data is present the site runs in **sample mode** (`noindex`); run `npm run db:remove-seed` before importing real data, and **never apply the seed to a remote database**.
 
-| Command | What it does |
-| --- | --- |
-| `npm run build` · `npm run preview` | Build the Worker + static tier into `dist/`, then serve it with local bindings |
-| `npm run sync:fixture` | Offline importer rehearsal with fictional data — no keys, no network |
-| `npm run sync:run -- --local` | Real TMDb import into local D1 / R2 (add `TMDB_READ_TOKEN` to `.env`) |
-| `npm run check:boundaries` | Fails if visitor code references TMDb or imports `sync/` |
-| `npm run check:performance` | 100 KB first-screen gate + Lighthouse mobile ≥ 90 |
-| `npm run test:browser` | All Playwright specs (run after `npm run build`) |
+- **`npm run build` · `npm run preview`** — Build the Worker + static tier into `dist/`, then serve it with local bindings
+- **`npm run sync:fixture`** — Offline importer rehearsal with fictional data — no keys, no network
+- **`npm run sync:run -- --local`** — Real TMDb import into local D1 / R2 (add `TMDB_READ_TOKEN` to `.env`)
+- **`npm run check:boundaries`** — Fails if visitor code references TMDb or imports `sync/`
+- **`npm run check:performance`** — 100 KB first-screen gate + Lighthouse mobile ≥ 90
+- **`npm run test:browser`** — All Playwright specs (run after `npm run build`)
+
 
 **Quality gates:** 43 `node:test` files, 28 Playwright specs, the boundary check and the performance gate. The exact CI order lives in `.github/workflows/ci.yml`.
 
@@ -172,12 +176,11 @@ Lives at `/admin/` and is **triple-locked**: `Cloudflare Access → signed-JWT v
 
 Remote jobs ship **disabled**: they run only on `main` once the repository variable `SCREENPEEK_SYNC_ENABLED` is `1` (backups use `SCREENPEEK_BACKUP_ENABLED`).
 
-| Workflow | Runs | Does |
-| --- | --- | --- |
-| `ci.yml` | Push to `main`, PRs, manual | Typecheck → boundaries → test suites → build → static-tier checks → performance gates → Playwright. No credentials needed. |
-| `nightly.yml` | Every 3 h (UTC), manual | Sync from TMDb → build the static tier → optional deploy + cache purge |
-| `backup.yml` | Daily 09:15 UTC, manual | Private D1 + config backup to a separate R2 bucket; newest **14** kept |
-| `money.yml` | Every 30 min, manual | Adsterra stats → D1, Telegram revenue alerts |
+- **`ci.yml`** — Push to `main`, PRs, manual · Typecheck → boundaries → test suites → build → static-tier checks → performance gates → Playwright. No credentials needed.
+- **`nightly.yml`** — Every 3 h (UTC), manual · Sync from TMDb → build the static tier → optional deploy + cache purge
+- **`backup.yml`** — Daily 09:15 UTC, manual · Private D1 + config backup to a separate R2 bucket; newest **14** kept
+- **`money.yml`** — Every 30 min, manual · Adsterra stats → D1, Telegram revenue alerts
+
 
 Admin **Restore** covers configuration tables only. To recover the catalogue, gunzip a snapshot and apply its `sql` field to a fresh D1 (verified by `tests/backup-roundtrip.test.ts`). One-off ops workflows: `db-bootstrap.yml`, `go-live.yml`, `pacing-fix.yml`, `admin-diagnose.yml`.
 
@@ -200,11 +203,10 @@ Want a look first? `go-live.yml` launches a `noindex` preview on `workers.dev` �
 <a name="status"></a>
 <h2 align="center">Status</h2>
 
-| Phase | Focus | State |
-| --- | --- | --- |
-| 1 · MVP | Catalogue, sync, admin, CI, backups | **37 / 38 tasks.** The last one, **1.26** (live R2 custom-domain check), is what currently blocks `npm run deploy` — use `go-live.yml` for a preview until a domain is configured. |
-| 2 · Growth | Link A/B splits · Telegram auto-posting · `/on/<provider>/` pages · external ratings · analytics · media manager · request inbox | Planned |
-| 3 · Scale | Push notifications · trivia pages · monthly TMDb reconciliation · quota monitoring · hardening | Planned |
+- **1 · MVP** — Catalogue, sync, admin, CI, backups · **37 / 38 tasks.** The last one, **1.26** (live R2 custom-domain check), is what currently blocks `npm run deploy` — use `go-live.yml` for a preview until a domain is configured.
+- **2 · Growth** — Link A/B splits · Telegram auto-posting · `/on/<provider>/` pages · external ratings · analytics · media manager · request inbox · Planned
+- **3 · Scale** — Push notifications · trivia pages · monthly TMDb reconciliation · quota monitoring · hardening · Planned
+
 
 <a name="security"></a>
 <h2 align="center">Security &amp; privacy</h2>
@@ -246,23 +248,21 @@ Want a look first? `go-live.yml` launches a `noindex` preview on `workers.dev` �
 <a name="docs"></a>
 <h2 align="center">Docs</h2>
 
-| Where | What |
-| --- | --- |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | Full reference — env vars, runtime settings, database, sync pipeline, routes, admin roles, backups, troubleshooting |
-| [db/README.md](db/README.md) · [sync/README.md](sync/README.md) · [.github/README.md](.github/README.md) | Sample DB & seed rules · importer usage & exit codes · workflow notes (the workflow files win if they differ) |
-| [.env.example](.env.example) · [TASKS.md](TASKS.md) · [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Every env variable name · phase checklist · asset licences & attribution |
+- **[docs/REFERENCE.md](docs/REFERENCE.md)** — Full reference — env vars, runtime settings, database, sync pipeline, routes, admin roles, backups, troubleshooting
+- **[db/README.md](db/README.md) · [sync/README.md](sync/README.md) · [.github/README.md](.github/README.md)** — Sample DB & seed rules · importer usage & exit codes · workflow notes (the workflow files win if they differ)
+- **[.env.example](.env.example) · [TASKS.md](TASKS.md) · [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)** — Every env variable name · phase checklist · asset licences & attribution
+
 
 
 ## Tech stack
 
-| Layer | Technology |
-| --- | --- |
-| Framework | Astro 7, TypeScript (strict) |
-| Hosting | Cloudflare Workers with Static Assets |
-| Database | Cloudflare D1 (SQLite + FTS5) |
-| Storage | Cloudflare KV and R2 for posters |
-| Sync | GitHub Actions scheduled catalogue sync |
-| Tests | node:test and Playwright |
+- **Framework** — Astro 7, TypeScript (strict)
+- **Hosting** — Cloudflare Workers with Static Assets
+- **Database** — Cloudflare D1 (SQLite + FTS5)
+- **Storage** — Cloudflare KV and R2 for posters
+- **Sync** — GitHub Actions scheduled catalogue sync
+- **Tests** — node:test and Playwright
+
 
 ## Project structure
 
