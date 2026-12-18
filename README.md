@@ -27,18 +27,9 @@ ScreenPeek never streams, hosts, or links to downloads.
 
 ## Screenshots
 
-<div align="center">
-
-<div align="center">
-<img src=".github/assets/screenshot-desktop.jpg" alt="ScreenPeek home on desktop with New Arrivals and Top 10 this week" width="640" />
-</div>
-
-<div align="center">
-<img src=".github/assets/screenshot-phone.jpg" alt="ScreenPeek home on a phone with New Arrivals posters" width="220" />
-</div>
-
-
-</div>
+| rrivals and Top 10 this week | ne with New Arrivals posters |
+| :---: | :---: |
+| <img src=".github/assets/screenshot-desktop.jpg" alt="ScreenPeek home on desktop with New Arrivals and Top 10 this week" width="640" /> | <img src=".github/assets/screenshot-phone.jpg" alt="ScreenPeek home on a phone with New Arrivals posters" width="220" /> |
 
 ## How it works
 
