@@ -27,7 +27,7 @@ ScreenPeek never streams, hosts, or links to downloads.
 
 ## Screenshots
 
-| rrivals and Top 10 this week | ne with New Arrivals posters |
+| Desktop | Phone |
 | :---: | :---: |
 | <img src=".github/assets/screenshot-desktop.jpg" alt="ScreenPeek home on desktop with New Arrivals and Top 10 this week" width="640" /> | <img src=".github/assets/screenshot-phone.jpg" alt="ScreenPeek home on a phone with New Arrivals posters" width="220" /> |
 
@@ -43,35 +43,25 @@ Visitors are served entirely from that store plus poster images on Cloudflare R2
 no visitor request ever triggers a call to the TMDb API.
 
 <a name="highlights"></a>
-<h2 align="center">Highlights</h2>
+## Highlights
 
-<table>
-  <tr>
-    <td width="33%" valign="top"><b>Zero visitor-triggered API calls</b><br/>Visitors read D1 / KV / R2 only. CI fails the build if visitor code references TMDb URLs or imports from <code>sync/</code>.</td>
-    <td width="33%" valign="top"><b>Speed budget, enforced in CI</b><br/>First screen stays under <b>100,000 bytes</b>, and Lighthouse mobile scores <b>≥ 90</b> on home, detail and list pages.</td>
-    <td width="33%" valign="top"><b>Hybrid static + SSR</b><br/>Hubs and the top-N titles (3,000 by default) are pre-rendered; the long tail is server-rendered at the edge with Cache API caching.</td>
-  </tr>
-  <tr>
-    <td width="33%" valign="top"><b>Owned images</b><br/>Posters become WebP once, live in R2 with 1-year <code>immutable</code> caching and ship from an owned custom domain.</td>
-    <td width="33%" valign="top"><b>Full admin panel</b><br/>Behind Cloudflare Access: links, ads, content, SEO, sync, backups, history with undo, trash and a health report.</td>
-    <td width="33%" valign="top"><b>Built for free-tier limits</b><br/>A write governor for D1's 100,000 rows/day, a 15,000-file static cap and buffered click / vote counters.</td>
-  </tr>
-</table>
+- **Zero visitor-triggered API calls** — Visitors read D1 / KV / R2 only. CI fails the build if visitor code references TMDb URLs or imports from `sync/`.
+- **Speed budget, enforced in CI** — First screen stays under **100,000 bytes**, and Lighthouse mobile scores **≥ 90** on home, detail and list pages.
+- **Hybrid static + SSR** — Hubs and the top-N titles (3,000 by default) are pre-rendered; the long tail is server-rendered at the edge with Cache API caching.
+- **Owned images** — Posters become WebP once, live in R2 with 1-year `immutable` caching and ship from an owned custom domain.
+- **Full admin panel** — Behind Cloudflare Access: links, ads, content, SEO, sync, backups, history with undo, trash and a health report.
+- **Built for free-tier limits** — A write governor for D1's 100,000 rows/day, a 15,000-file static cap and buffered click / vote counters.
+
 
 
 <a name="features"></a>
-<h2 align="center">Features</h2>
+## Features
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><b>Browse</b><br/>Configurable home, movie & TV pages, seasons & episodes, people with filmography, genre / collection / language hubs, top 10, new and upcoming.</td>
-    <td width="50%" valign="top"><b>Decide</b><br/>Ratings strip, cast, gallery, similar titles, click-to-load trailers, and per-country where to watch (Stream · Free · Rent · Buy for US · GB · CA · AU, credited to JustWatch).</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><b>Interact</b><br/>Instant search (SQLite FTS5), Must Watch / Good / Average / Skip verdict votes (one per title per day) and a browser-only My List. No accounts.</td>
-    <td width="50%" valign="top"><b>Get found</b><br/>Canonical URLs, Open Graph / Twitter cards with a generated 1200×630 share card per title, JSON-LD, split sitemaps, <code>noindex</code> gating, plus editable About / Privacy / DMCA / Contact pages.</td>
-  </tr>
-</table>
+- **Browse** — Configurable home, movie & TV pages, seasons & episodes, people with filmography, genre / collection / language hubs, top 10, new and upcoming.
+- **Decide** — Ratings strip, cast, gallery, similar titles, click-to-load trailers, and per-country where to watch (Stream · Free · Rent · Buy for US · GB · CA · AU, credited to JustWatch).
+- **Interact** — Instant search (SQLite FTS5), Must Watch / Good / Average / Skip verdict votes (one per title per day) and a browser-only My List. No accounts.
+- **Get found** — Canonical URLs, Open Graph / Twitter cards with a generated 1200×630 share card per title, JSON-LD, split sitemaps, `noindex` gating, plus editable About / Privacy / DMCA / Contact pages.
+
 
 
 <a name="architecture"></a>
@@ -202,24 +192,9 @@ Want a look first? `go-live.yml` launches a `noindex` preview on `workers.dev` �
 <a name="security"></a>
 <h2 align="center">Security &amp; privacy</h2>
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><b>Security</b><br/><br/>
-      • Credentials live only in env, GitHub secrets or Worker secrets — deploy tooling refuses secret-like Wrangler vars<br/>
-      • Admin = Access <b>and</b> JWT verification <b>and</b> a role row<br/>
-      • Same-origin checks and streamed body-size caps on mutating routes<br/>
-      • HTTPS-only outbound redirects; Markdown rendered with raw HTML disabled<br/>
-      • Upstream error bodies are never logged or echoed; TMDb requests never follow redirects
-    </td>
-    <td width="50%" valign="top"><b>Privacy</b><br/><br/>
-      • No accounts — My List, history and vote markers live in <code>localStorage</code><br/>
-      • Votes use a daily hash, with no per-voter records<br/>
-      • Trailers load YouTube only after a click<br/>
-      • Country preference is a 30-day cookie<br/>
-      • With ads enabled, ad networks may process request data under their own policies — review the editable Privacy page
-    </td>
-  </tr>
-</table>
+- **Security** — — • Credentials live only in env, GitHub secrets or Worker secrets — deploy tooling refuses secret-like Wrangler vars — • Admin = Access **and** JWT verification **and** a role row — • Same-origin checks and streamed body-size caps on mutating routes — • HTTPS-only outbound redirects; Markdown rendered with raw HTML disabled — • Upstream error bodies are never logged or echoed; TMDb requests never follow redirects
+- **Privacy** — — • No accounts — My List, history and vote markers live in `localStorage` — • Votes use a daily hash, with no per-voter records — • Trailers load YouTube only after a click — • Country preference is a 30-day cookie — • With ads enabled, ad networks may process request data under their own policies — review the editable Privacy page
+
 
 <details>
 <summary><b>Forking? Review these owner-specific values first</b></summary>
