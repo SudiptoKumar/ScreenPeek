@@ -11,7 +11,7 @@ import { QuotaEngine } from './quota.ts';
 import { clientInfo, parseUserAgent } from './parse.ts';
 import { consentAllows, resolveIdentity } from './identity.ts';
 import { browserTzMismatch, computeDisguise, languageCountryMismatch } from './disguise.ts';
-import { isDatacentreRequest } from '../throttle.ts';
+import { isDatacentreRequest, isLoopbackIp } from '../throttle.ts';
 
 export const BEACON_BODY_CAP = 4096;
 const EVENT_TYPES = new Set(['pageview', 'scroll', 'cta', 'exit']);
@@ -110,7 +110,7 @@ export async function ingestBeacon(env: { DB: D1Database; CONFIG: KVNamespace },
   // Datacentre-ASN beacons (2026-12-20): same scraper noise as bot UAs
   // but with browser UAs; storing them burned the D1 write budget and
   // rested sync. Real-visitor (residential/mobile) data is untouched.
-  if (isDatacentreRequest(request)) return { status: 204, setCookies: identity.setCookies };
+  if (!isLoopbackIp(info.ip) && isDatacentreRequest(request)) return { status: 204, setCookies: identity.setCookies };
 
   const quota = await engine.decide({ kind: 'event', country: info.country }, cfg, now);
   if (quota.decision === 'skip') return { status: 204, setCookies: identity.setCookies };
