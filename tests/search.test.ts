@@ -7,7 +7,7 @@ import { localBindings, applyLocalSql, applyLocalMigrations } from '../sync/loca
 import { createSeedSql } from '../db/seed.mjs';
 import { loadSearchPage, matchQuery, searchText, searchTitles } from '../src/lib/search.ts';
 import { bumpReadMemoGeneration } from '../src/lib/catalogue.ts';
-import { handleSearch } from '../functions/api/search.ts';
+import { handleSearch, searchStaticIndex } from '../functions/api/search.ts';
 
 test('search text compiles literal AND-prefix terms rather than accepting FTS operators', () => {
   assert.equal(searchText('  Quiet \n Atlas  '), 'Quiet Atlas');
@@ -140,4 +140,15 @@ test('search operates against actual local D1 with bounded API results and safe 
       assert.equal(JSON.stringify(await response.json()).includes('private SQL diagnostic'), false);
     });
   } finally { await local.dispose(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('static index fallback matches FTS-style AND-prefix terms, popularity first', () => {
+  const titles = [
+    { id: 1, type: 'movie', slug: 'avengers-endgame-2019', title: 'Avengers: Endgame', year: 2019, poster_r2: null, popularity: 90 },
+    { id: 2, type: 'movie', slug: 'avenue-5', title: 'Avenue 5', year: 2020, poster_r2: null, popularity: 99 },
+    { id: 3, type: 'tv', slug: 'avengers-assemble', title: 'Avengers Assemble', year: 2013, poster_r2: null, popularity: 50 },
+  ];
+  assert.deepEqual(searchStaticIndex(titles, 'aven').map(t => t.id), [2, 1, 3]);
+  assert.deepEqual(searchStaticIndex(titles, 'avengers end').map(t => t.id), [1]);
+  assert.deepEqual(searchStaticIndex(titles, 'zzz'), []);
 });

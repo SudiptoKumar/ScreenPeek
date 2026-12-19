@@ -98,7 +98,13 @@ export async function snapshotCatalogue(source: SqlClient, target: Awaited<Retur
   }
   const redirected = new Set((await target.db.query('SELECT from_path FROM redirects WHERE type=301 AND deleted_at IS NULL')).map(row => String(row.from_path)));
   const maintenance = (await source.query("SELECT value FROM config WHERE key='maintenance'"))[0]?.value === '1';
-  return { paths: maintenance ? [] : [...new Set(paths)].filter(path => !redirected.has(path)), sample, topN, selected: top.length, cards };
+  // Static search index (2026-12-20): shipped as an asset so the search
+  // API can answer from the last publish when D1 is exhausted, instead
+  // of 503. Built from the already-copied local cards — zero extra
+  // remote reads. Gated visible titles only (sample builds keep all).
+  const searchIndex = await target.db.query(
+    `SELECT id,type,slug,title,year,poster_r2,vote_average,popularity FROM titles WHERE ${visible}${sample ? '' : ' AND quality_gate=1'} ORDER BY popularity DESC`);
+  return { paths: maintenance ? [] : [...new Set(paths)].filter(path => !redirected.has(path)), sample, topN, selected: top.length, cards, searchIndex };
 }
 export async function renderStatic(options: { state: string; paths: string[]; client?: string; config?: string; vars?: Record<string, string>; port?: number }) {
   const client = resolve(options.client || 'dist/client');
@@ -164,7 +170,10 @@ export async function buildStatic(env = process.env) {
     await target.dispose();
     const vars = Object.fromEntries(['SITE_URL', 'SITE_NAME', 'R2_PUBLIC_BASE', 'ADS_ENABLED', 'DEPLOYMENT_ENV'].filter(key => env[key] !== undefined).map(key => [key, env[key]!]));
     const files = await renderStatic({ state, paths: inventory.paths, vars });
-    const manifest = { ...inventory, files, vars, site: new URL(env.SITE_URL || 'https://example.workers.dev').origin, mode: production ? 'production' : 'preview', builtAt: new Date().toISOString() };
+    await writeFile('dist/client/search-index.json', JSON.stringify(inventory.searchIndex));
+    console.log(`Static search index: ${inventory.searchIndex.length} titles.`);
+    const { searchIndex: _searchIndex, ...inventoryRest } = inventory;
+    const manifest = { ...inventoryRest, files, vars, site: new URL(env.SITE_URL || 'https://example.workers.dev').origin, mode: production ? 'production' : 'preview', builtAt: new Date().toISOString() };
     await writeFile('dist/static-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
     console.log(`Static tier: ${inventory.paths.length} HTML pages (${inventory.selected}/${inventory.topN} gated titles), ${files}/${STATIC_FILE_LIMIT} total assets. ${inventory.sample ? 'SAMPLE / NOINDEX.' : ''}`);
     return manifest;

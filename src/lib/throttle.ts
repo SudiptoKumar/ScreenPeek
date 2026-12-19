@@ -25,7 +25,27 @@
 // hundreds of static pages through a local worker throttled itself
 // (HTTP 429, publish run 49952014667, 2026-12-17).
 
-export const THROTTLE_MISS_LIMIT_PER_MINUTE = 60;
+// Tightened 2026-12-20 (Karn: "tighten throttle first, no sign-in"):
+// 60/min/IP still let the daily read limit die by midday on 2026-12-17
+// (~3.57M unmeasured rows in ~5h). A real visitor's cache MISSES are
+// rare — home/listings/details are static or edge-cached — so 20
+// misses/minute is already far above human browsing. Datacentre/
+// hosting ASNs (request.cf.asOrganization) get 6/minute: the measured
+// burn was US-datacenter bot-like traffic, and no household ISP
+// presents as a hosting org. Crawlers stay exempt either way.
+export const THROTTLE_MISS_LIMIT_PER_MINUTE = 20;
+export const THROTTLE_DATACENTRE_LIMIT_PER_MINUTE = 6;
+
+const DATACENTRE_ORG = /amazon|aws|google cloud|microsoft|azure|digitalocean|linode|akamai|vultr|ovh|hetzner|oracle cloud|alibaba|tencent|datacenter|data center|hosting|cloud|server/i;
+
+/** True when Cloudflare places the request on a hosting/datacentre ASN. */
+export function isDatacentreRequest(request: Request): boolean {
+  const cf = (request as Request & { cf?: { asOrganization?: string } }).cf;
+  return DATACENTRE_ORG.test(cf?.asOrganization || '');
+}
+
+export const missLimitFor = (request: Request) =>
+  isDatacentreRequest(request) ? THROTTLE_DATACENTRE_LIMIT_PER_MINUTE : THROTTLE_MISS_LIMIT_PER_MINUTE;
 
 const CRAWLER_PATTERN = /googlebot|bingbot|duckduckbot|yandexbot|baiduspider|slurp|applebot|facebookexternalhit|telegrambot|twitterbot|whatsapp|linkedinbot|pinterest|semrushbot|ahrefsbot/i;
 
@@ -53,8 +73,9 @@ export async function throttleMiss(
   request: Request,
   cache: Cache | undefined,
   now = new Date(),
-  limit = THROTTLE_MISS_LIMIT_PER_MINUTE,
+  limit?: number,
 ): Promise<boolean> {
+  limit ??= missLimitFor(request);
   if (!cache) return false;
   const ip = clientIp(request);
   if (!ip || isLoopbackIp(ip) || isExemptCrawler(request.headers.get('User-Agent') || '')) return false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cachedCatalogue, catalogueCacheKey, matchFreshCatalogue } from '../src/lib/catalogue-cache.ts';
-import { isExemptCrawler, isLoopbackIp, throttleMiss } from '../src/lib/throttle.ts';
+import { isDatacentreRequest, isExemptCrawler, isLoopbackIp, missLimitFor, throttleMiss } from '../src/lib/throttle.ts';
 
 const fakeCache = () => {
   const entries = new Map<string, Response>();
@@ -65,11 +65,24 @@ test('stale copy is served when the origin returns 503 or throws', async () => {
   const thrown = await cachedCatalogue(request, cache,
     async () => { throw new Error('D1 limit'); }, { now });
   assert.equal(thrown.status, 200);
-  // No stale copy: the 503 passes through untouched.
+  // No stale copy: graceful noindex page instead of a raw 503 (2026-12-20).
   const { cache: empty } = fakeCache();
   const bare = await cachedCatalogue(new Request('https://site.test/movie/other/'), empty,
     async () => new Response('down', { status: 503, headers: { 'Content-Type': 'text/html' } }), { now });
-  assert.equal(bare.status, 503);
+  assert.equal(bare.status, 200);
+  assert.match(await bare.text(), /temporarily unavailable/i);
+  assert.equal(bare.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  // Filtered listing falls back to the cached unfiltered listing.
+  const { cache: listingCache } = fakeCache();
+  await cachedCatalogue(new Request('https://site.test/movies/'), listingCache, async () => html(), { now });
+  const filtered = await cachedCatalogue(new Request('https://site.test/movies/?genre=drama'), listingCache,
+    async () => new Response('down', { status: 503, headers: { 'Content-Type': 'text/html' } }), { now });
+  assert.equal(filtered.status, 200);
+  assert.match(await filtered.text(), /ok/);
+  // API paths keep their real error (search API has its own fallback).
+  const api = await cachedCatalogue(new Request('https://site.test/api/search/?q=x'), empty,
+    async () => new Response('down', { status: 503, headers: { 'Content-Type': 'application/json' } }), { now });
+  assert.equal(api.status, 503);
 });
 
 test('throttled misses get stale when available, else 429, without rendering', async () => {
@@ -115,4 +128,26 @@ test('throttle counts misses per IP, exempts crawlers, fails open', async () => 
   assert.equal(isLoopbackIp('128.0.0.1'), false);
   assert.equal(isExemptCrawler('bingbot/2.0'), true);
   assert.equal(isExemptCrawler('Mozilla/5.0 Chrome/140'), false);
+});
+
+test('datacentre ASNs get the stricter miss limit (2026-12-20)', async () => {
+  const { cache } = fakeCache();
+  const at = new Date('2026-12-20T10:00:00Z');
+  const withCf = (org: string, ip: string) => {
+    const request = new Request('https://site.test/movie/x/', {
+      headers: { 'CF-Connecting-IP': ip, 'User-Agent': 'Mozilla/5.0 Chrome/140' },
+    });
+    Object.defineProperty(request, 'cf', { value: { asOrganization: org } });
+    return request;
+  };
+  assert.equal(isDatacentreRequest(withCf('Amazon.com, Inc.', '203.0.113.20')), true);
+  assert.equal(isDatacentreRequest(withCf('Comcast Cable Communications', '203.0.113.21')), false);
+  assert.equal(missLimitFor(withCf('Hetzner Online GmbH', '203.0.113.22')), 6);
+  assert.equal(missLimitFor(withCf('Verizon', '203.0.113.23')), 20);
+  // Default limit applies without an explicit override: 6 datacentre
+  // misses pass, the 7th is refused; residential gets 20.
+  for (let i = 0; i < 6; i++) assert.equal(await throttleMiss(withCf('DigitalOcean, LLC', '203.0.113.24'), cache, at), false);
+  assert.equal(await throttleMiss(withCf('DigitalOcean, LLC', '203.0.113.24'), cache, at), true);
+  for (let i = 0; i < 20; i++) assert.equal(await throttleMiss(withCf('Verizon', '203.0.113.25'), cache, at), false);
+  assert.equal(await throttleMiss(withCf('Verizon', '203.0.113.25'), cache, at), true);
 });

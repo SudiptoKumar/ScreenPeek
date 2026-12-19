@@ -67,3 +67,14 @@ test('quotaDecision: OTHER events join the late fill only in the final hour', ()
   assert.equal(quotaDecision(9, rules, 'other', 'event', at(23)), 'store');
   assert.equal(quotaDecision(5, rules, 'other', 'event', at(10)), 'store');
 });
+
+test('KV sync is batched: 30 decisions cost at most 2 puts (2026-12-20)', async () => {
+  const kv = fakeKv();
+  let puts = 0;
+  const counting = { get: kv.get, put: async (key: string, value: string) => { puts++; await kv.put(key, value); } };
+  const engine = new QuotaEngine(counting);
+  const big = { ...rules, dailyCap: 3000 };
+  for (let i = 0; i < 30; i++) await engine.decide({ kind: 'event', country: 'US' }, big, at(10));
+  assert.ok(puts <= 2, `puts=${puts}`);
+  assert.equal(await engine.count(at(10)), 30);
+});

@@ -179,10 +179,16 @@ export async function cachedCatalogue(
     response = await next();
   } catch (error) {
     if (stale) return serveCopy(stale, 60, true);
+    const fallback = await unavailableFallback(request, cache, pathname);
+    if (fallback) return fallback;
     throw error;
   }
   // D1 exhausted/unavailable: a stale catalogue page beats a 503.
-  if (response.status === 503 && stale) return serveCopy(stale, 60, true);
+  if (response.status === 503) {
+    if (stale) return serveCopy(stale, 60, true);
+    const fallback = await unavailableFallback(request, cache, pathname);
+    if (fallback) return fallback;
+  }
 
   const control = response.headers.get('Cache-Control') || '';
   const responseTtl = /s-maxage=(\d+)/.exec(control)?.[1];
@@ -200,4 +206,39 @@ export async function cachedCatalogue(
     try { await cache.put(key, stored); } catch { /* Cache is optional. */ }
   }
   return response;
+}
+
+/**
+ * Last-resort fallback when D1 is exhausted and no stale copy of this
+ * exact URL exists (2026-12-20: search/filtered listings 503'd with no
+ * stale copy because unique bot URLs were never cached). Prefer the
+ * cached unfiltered version of the same listing; otherwise a graceful
+ * noindex page with a way home — never a raw 503 for an HTML page.
+ * API/sitemap paths keep their real error (the search API has its own
+ * static-index fallback).
+ */
+async function unavailableFallback(request: Request, cache: Cache, pathname: string): Promise<Response | null> {
+  if (pathname.startsWith('/api/') || SITEMAP_PATH.test(pathname)) return null;
+  try {
+    const base = new Request(new URL(pathname, new URL(request.url).origin));
+    if (base.url !== catalogueCacheKey(request)?.url) {
+      const hit = await cache.match(base);
+      if (hit) return serveCopy(hit, 60, true);
+    }
+  } catch { /* fall through to the graceful page */ }
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">`
+    + `<meta name="viewport" content="width=device-width, initial-scale=1">`
+    + `<meta name="robots" content="noindex, nofollow"><title>Temporarily unavailable · ScreenPeek</title></head>`
+    + `<body style="font-family:system-ui,sans-serif;background:#0D0D0F;color:#F5F5F7;margin:0;padding:48px 20px;text-align:center">`
+    + `<h1 style="font-size:22px">This page is temporarily unavailable</h1>`
+    + `<p style="color:#A2A2AD">Please try again in a little while.</p>`
+    + `<p><a href="/" style="color:#FF5A5F">Go to the home page</a></p></body></html>`, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=604800',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-SP-Stale': '1',
+    },
+  });
 }

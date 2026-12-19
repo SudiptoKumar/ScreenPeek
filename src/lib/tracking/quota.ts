@@ -63,6 +63,18 @@ export interface QuotaResult {
  * Stateful engine over the KV day counter. `onDegradedChange` lets the
  * caller persist the tracking_degraded config flag when it flips.
  */
+interface QuotaIsolateState { day: string; stored: number; total: number; unsynced: number }
+// In-isolate counters (2026-12-20): decide() used to KV-put on EVERY
+// event/click. KV free tier allows ~1,000 writes/day, so by mid-morning
+// puts failed silently, the stored counter froze below the cap, and
+// raw tracking storage ran uncapped — eating the D1 write budget that
+// sync's gate then rested on. Now the counter lives in the isolate
+// (seeded from KV once per day) and syncs to KV every 25 decisions;
+// overshoot is bounded by ~25 x live isolates, same accepted-race
+// spirit as the read-modify-write note above.
+const isolateStates = new WeakMap<QuotaKv, QuotaIsolateState>();
+const KV_SYNC_EVERY = 25;
+
 export class QuotaEngine {
   private degraded = false;
   private kv: QuotaKv;
@@ -90,23 +102,38 @@ export class QuotaEngine {
   async decide(input: { kind: QuotaKind; country: string }, rules: QuotaRules, now = new Date()): Promise<QuotaResult> {
     const tier = classifyTier(input.country, rules.tier1Countries);
     if (input.kind === 'conversion') return { decision: 'store', count: await this.count(now), tier, capped: false };
-    const state = await this.readState(now);
+    const state = await this.isolateState(now);
     const decision = quotaDecision(state.stored, rules, tier, input.kind, now);
     const next = decision === 'store' ? state.stored + 1 : state.stored;
-    try {
-      await this.kv.put(quotaKey(now), JSON.stringify({ s: next, t: state.total + 1 }));
-    } catch { /* a failed counter put never changes the decision */ }
+    state.stored = next; state.total += 1; state.unsynced += 1;
+    if (state.unsynced >= KV_SYNC_EVERY || next >= rules.dailyCap) {
+      state.unsynced = 0;
+      try {
+        await this.kv.put(quotaKey(now), JSON.stringify({ s: next, t: state.total }));
+      } catch { /* a failed counter put never changes the decision */ }
+    }
     if (decision === 'store' && this.degraded) { this.degraded = false; await this.onDegradedChange?.(false); }
     const capped = next >= rules.dailyCap;
     if (capped && !this.degraded) { this.degraded = true; await this.onDegradedChange?.(true); }
     return { decision, count: next, tier, capped };
   }
 
+  private async isolateState(now: Date): Promise<QuotaIsolateState> {
+    const day = now.toISOString().slice(0, 10);
+    let state = isolateStates.get(this.kv);
+    if (!state || state.day !== day) {
+      const seed = await this.readState(now);
+      state = { day, stored: seed.stored, total: seed.total, unsynced: 0 };
+      isolateStates.set(this.kv, state);
+    }
+    return state;
+  }
+
   async count(now = new Date()): Promise<number> {
-    return (await this.readState(now)).stored;
+    return (await this.isolateState(now)).stored;
   }
 
   async total(now = new Date()): Promise<number> {
-    return (await this.readState(now)).total;
+    return (await this.isolateState(now)).total;
   }
 }
