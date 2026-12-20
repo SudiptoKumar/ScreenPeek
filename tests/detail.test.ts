@@ -134,6 +134,16 @@ test('detail queries use actual local D1, honour catalogue visibility and read e
       assert.equal(gated.sample, false); assert.equal(gated.status, 200); assert.equal(gated.noindex, false);
       assert.equal(gated.cacheControl, 'public, s-maxage=86400, stale-while-revalidate=604800');
       assert.deepEqual(gated.similar.map(title => title.id), [-10003]);
+      // Similar lookup: popularity order, duplicates collapsed, hidden and
+      // ungated excluded (2026-12-20 PK-lookup rewrite equivalence).
+      await local.db.batch([
+        { sql: 'UPDATE titles SET quality_gate=1,hidden=0,popularity=10 WHERE id=-10003' },
+        { sql: 'UPDATE titles SET quality_gate=1,hidden=0,popularity=99 WHERE id=-10006' },
+        { sql: 'UPDATE titles SET similar_ids=? WHERE id=-10002', params: ['[-10003,-10006,-10003,-10005,-10004]'] },
+      ]);
+      bumpReadMemoGeneration();
+      const ordered = await loadTitlePage(db, movieSlug, 'movie');
+      assert.deepEqual(ordered.similar.map(title => title.id), [-10006, -10003]);
       const ungatedSlug = (await local.db.query('SELECT slug FROM titles WHERE id=-10004'))[0].slug as string;
       const ungated = await loadTitlePage(db, ungatedSlug, 'movie');
       assert.equal(ungated.status, 200); assert.equal(ungated.sample, false); assert.equal(ungated.noindex, true);

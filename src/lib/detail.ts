@@ -59,9 +59,16 @@ export async function loadTitlePage(db: D1Database, slug: string, type: 'movie' 
       certification = (await db.prepare("SELECT certification FROM releases WHERE title_id=? AND title_type=? AND certification IS NOT NULL AND certification<>'' ORDER BY CASE country WHEN 'US' THEN 0 WHEN 'GB' THEN 1 WHEN 'CA' THEN 2 WHEN 'AU' THEN 3 ELSE 4 END LIMIT 1").bind(title.id, type).first<{ certification: string }>())?.certification ?? null;
       const slugs = parseJsonArray<string>(title.genres).filter(value => typeof value === 'string').slice(0, 20);
       if (slugs.length) genres = (await db.prepare(`SELECT slug,name FROM genres WHERE slug IN (${slugs.map(() => '?').join(',')}) ORDER BY name`).bind(...slugs).all<{ slug: string; name: string }>()).results;
-      const ids = parseJsonArray<number>(title.similar_ids).filter(id => Number.isSafeInteger(id) && id !== title!.id).slice(0, 12);
-      if (ids.length) similar = (await db.prepare(`SELECT id,type,slug,title,year,poster_r2,poster_color,vote_average,vote_count,runtime_min,views,updated_at,release_date FROM titles
-        WHERE type=? AND id IN (${ids.map(() => '?').join(',')}) AND hidden=0 AND deleted=0 AND deleted_at IS NULL ${sample ? '' : 'AND quality_gate=1'} ORDER BY popularity DESC LIMIT 12`).bind(type, ...ids).all<TitleCard>()).results;
+      const ids = [...new Set(parseJsonArray<number>(title.similar_ids).filter(id => Number.isSafeInteger(id) && id !== title!.id).slice(0, 12))];
+      // CROSS JOIN over a VALUES list forces one PK lookup per wanted id.
+      // The plain `type=? AND id IN (...) ORDER BY popularity` form made
+      // SQLite scan idx_titles_gate in popularity order filtering by id —
+      // ~8,350 rows read per detail render to return ≤12 (Cloudflare
+      // dashboard 2026-12-20: 691 exec, 5.77M rows, 75% of daily reads).
+      if (ids.length) similar = (await db.prepare(`WITH wanted(id) AS (VALUES ${ids.map(() => '(?)').join(',')})
+        SELECT t.id,t.type,t.slug,t.title,t.year,t.poster_r2,t.poster_color,t.vote_average,t.vote_count,t.runtime_min,t.views,t.updated_at,t.release_date
+        FROM wanted CROSS JOIN titles t ON t.id=wanted.id AND t.type=?
+        WHERE t.hidden=0 AND t.deleted=0 AND t.deleted_at IS NULL ${sample ? '' : 'AND t.quality_gate=1'} ORDER BY t.popularity DESC LIMIT 12`).bind(...ids, type).all<TitleCard>()).results;
       if (await ratingsExternalEnabled(db)) external = await db.prepare('SELECT imdb,rt,metacritic,fetched_at FROM ratings_ext WHERE title_id=? AND title_type=?').bind(title.id, type).first<ExternalRatings>();
     }
   } catch { failed = true; }

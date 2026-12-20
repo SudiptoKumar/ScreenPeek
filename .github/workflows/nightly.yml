@@ -112,8 +112,16 @@ jobs:
           errs = probe.get('errors') or []
           if not probe.get('success'):
               text = json.dumps(errs)
-              if '7500' in text or 'free tier daily row write limit' in text:
+              # D1 error 7500 covers BOTH free-tier daily limits; the old
+              # check treated every 7500 as the write limit, so sync rested
+              # claiming "other writers" while dashboard writes were ~0 —
+              # it was the READ limit, spent by live traffic (2026-12-20
+              # dashboard: 7.66M reads, 0 writes). Sync needs reads too,
+              # so either limit rests the run; name the right one.
+              if 'row write limit' in text:
                   out(False, 'Gate: the account write limit is already reached (other writers used the headroom) — this run rests until the 00:00 UTC reset.')
+              if 'row read limit' in text or '7500' in text:
+                  out(False, 'Gate: the account read limit is already reached (live traffic spent it; write headroom may remain) — this run rests until the 00:00 UTC reset.')
               print(f'Gate: probe write returned an unexpected error ({text[:200]}) — proceeding; the sync will surface any real problem.')
           out(True, 'Gate: budget remains — sync proceeds.')
           PYEOF2
